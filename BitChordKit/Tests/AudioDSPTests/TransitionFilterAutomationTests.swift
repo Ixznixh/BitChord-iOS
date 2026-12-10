@@ -32,7 +32,10 @@ final class TransitionFilterAutomationTests: XCTestCase {
 
         filter.setCutoffs(lowPassHz: 400, highPassHz: TransitionFilterProcessor.offHz)
         XCTAssertTrue(filter.isFiltering)
-        let noise = (0..<(8_192 * 2)).map { Float(($0 * 7_919) % 201 - 100) / 200 }
+        let noise: [Float] = (0..<(8_192 * 2)).map { (index: Int) in
+            let sample = (index * 7_919) % 201 - 100
+            return Float(sample) / 200.0
+        }
         _ = DSPTestSignals.run(filter, noise, sampleRate: sampleRate, configure: false)
 
         filter.open()
