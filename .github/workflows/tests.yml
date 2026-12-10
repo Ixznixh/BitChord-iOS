@@ -20,9 +20,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The Xcode the tests are known to pass with. The xcode-27 image also has 27.1 and 27.2.
-  DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
-  SIM_NAME: iPhone 16
+  # Standard Apple Silicon macOS 26 runner image with Xcode 26.6.
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  SIM_NAME: iPhone 17
   XCB_FLAGS: >-
     -workspace BitChord.xcworkspace -scheme BitChord
     -skipPackagePluginValidation -skipMacroValidation
@@ -31,7 +31,7 @@ env:
 jobs:
   test:
     name: Build and test
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,12 +59,12 @@ jobs:
             -jobs "$(sysctl -n hw.ncpu)" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
             | xcbeautify --quiet --is-ci
 
-      # The image ships no iPhone 16, so create one on the runtime that matches the selected Xcode.
+      # Create a simulator on the runtime that matches the selected Xcode.
       - name: Create and boot the simulator
         run: |
           VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version)
           RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-${VERSION//./-}"
-          UDID=$(xcrun simctl create "$SIM_NAME" com.apple.CoreSimulator.SimDeviceType.iPhone-16 "$RUNTIME")
+          UDID=$(xcrun simctl create "$SIM_NAME" com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$RUNTIME")
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
 
