@@ -100,7 +100,12 @@ jobs:
           XCTESTRUN=$(find .derived-ci/Build/Products -maxdepth 1 -name 'BitChord_BitChord_*.xctestrun' | head -1)
           EXTRA_ARGS=()
           if [ -n "$ONLY_TESTING" ]; then
-            EXTRA_ARGS+=("-only-testing:$ONLY_TESTING")
+            IFS=',' read -ra TARGETS <<< "$ONLY_TESTING"
+            for target in "${TARGETS[@]}"; do
+              if [ -n "$target" ]; then
+                EXTRA_ARGS+=("-only-testing:$target")
+              fi
+            done
           fi
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
             -destination "id=$SIM_UDID" \
