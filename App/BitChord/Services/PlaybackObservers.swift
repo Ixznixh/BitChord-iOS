@@ -30,6 +30,10 @@ final class ScrobblingObserver: PlaybackEventObserver {
         // The submitters read the switches at the moment they fire, so turning scrobbling off takes
         // effect on the track already playing.
         let gate = ScrobbleGate(settings: settings)
+        let outboxURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appending(path: "BitChord/scrobble_outbox.json")
+            ?? FileManager.default.temporaryDirectory.appending(path: "scrobble_outbox.json")
+        let outbox = ScrobbleOutbox(fileURL: outboxURL)
         tracker = ScrobbleTracker(
             configuration: Self.configuration(settings),
             nowPlaying: { event in
@@ -41,8 +45,27 @@ final class ScrobblingObserver: PlaybackEventObserver {
             scrobble: { event in
                 let state = await gate.snapshot()
                 if state.lastFMScrobble {
-                    try? await lastFM.scrobble(artist: event.artist, track: event.title, timestamp: event.timestamp,
-                                               album: event.album, durationSeconds: event.durationSeconds)
+                    do {
+                        try await lastFM.scrobble(artist: event.artist, track: event.title, timestamp: event.timestamp,
+                                                  album: event.album, durationSeconds: event.durationSeconds)
+                        _ = await outbox.flush { entry in
+                            guard entry.service == .lastfm else { return false }
+                            do {
+                                try await lastFM.scrobble(artist: entry.artist, track: entry.track, timestamp: entry.timestampSeconds,
+                                                          album: entry.album, durationSeconds: entry.durationSeconds)
+                                return true
+                            } catch { return false }
+                        }
+                    } catch {
+                        await outbox.enqueue(ScrobbleOutbox.Entry(
+                            service: .lastfm,
+                            artist: event.artist,
+                            track: event.title,
+                            album: event.album,
+                            timestampSeconds: event.timestamp,
+                            durationSeconds: event.durationSeconds
+                        ))
+                    }
                 }
             }
         )

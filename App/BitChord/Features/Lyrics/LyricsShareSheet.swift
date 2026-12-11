@@ -75,6 +75,8 @@ final class LyricsShareModel {
 struct LyricsShareSheet: View {
     let request: LyricsShareRequest
     @State private var model: LyricsShareModel
+    @State private var exportedVideoURL: URL?
+    @State private var exportingVideo = false
 
     init(request: LyricsShareRequest, saver: @escaping ReplayPhotoSaver = ReplayPhotos.live) {
         self.request = request
@@ -135,6 +137,21 @@ struct LyricsShareSheet: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("lyricsShare.share")
+                    if let videoURL = exportedVideoURL {
+                        ShareLink(item: videoURL) {
+                            ShareActionLabel(title: "MP4", symbol: "film", accent: false, enabled: true)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        ShareActionButton(title: "MP4", symbol: "film", accent: false, enabled: !exportingVideo) {
+                            Haptics.shared.play(.tap)
+                            exportingVideo = true
+                            Task {
+                                exportedVideoURL = try? await LyricsShareVideo.exportMP4(from: card)
+                                exportingVideo = false
+                            }
+                        }
+                    }
                 } else {
                     ShareActionButton(title: L10n.share, symbol: "square.and.arrow.up", accent: true, enabled: false) {}
                 }
