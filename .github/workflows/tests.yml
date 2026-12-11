@@ -63,24 +63,43 @@ jobs:
           key: spm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('BitChordKit/Package.resolved') }}
           restore-keys: spm-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Build for testing
-        run: |
-          set -o pipefail
-          # shellcheck disable=SC2086 # XCB_FLAGS is a list of flags
-          xcodebuild build-for-testing $XCB_FLAGS \
-            -destination "generic/platform=iOS Simulator" \
-            -derivedDataPath .derived-ci -clonedSourcePackagesDirPath .spm \
-            -jobs "$(sysctl -n hw.ncpu)" ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO \
-            | xcbeautify --quiet --is-ci
-
-      # Create a simulator on the runtime that matches the selected Xcode.
+      # Create/select and boot a compatible simulator before building so destination issues fail fast.
       - name: Create and boot the simulator
         run: |
-          VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-${VERSION//./-}"
-          UDID=$(xcrun simctl create "$SIM_NAME" com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$RUNTIME")
+          set -euo pipefail
+          SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          PREFERRED_RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-${SDK_VERSION//./-}"
+          SIM_INFO=$(python3 - "$PREFERRED_RUNTIME" "$SIM_NAME" <<'PY'
+          import json, subprocess, sys
+          preferred_rt, sim_name = sys.argv[1], sys.argv[2]
+          runtimes = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "runtimes", "available", "-j"]))["runtimes"]
+          ios_runtimes = [r for r in runtimes if r.get("identifier", "").startswith("com.apple.CoreSimulator.SimRuntime.iOS-") and r.get("isAvailable", True)]
+          if not ios_runtimes:
+              sys.stderr.write("ERROR: No available iOS simulator runtimes found.\n")
+              sys.exit(1)
+          runtime = next((r["identifier"] for r in ios_runtimes if r["identifier"] == preferred_rt), ios_runtimes[-1]["identifier"])
+          devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))["devices"].get(runtime, [])
+          existing = next((d["udid"] for d in devices if d.get("name") == sim_name and d.get("isAvailable", True)), None)
+          print(runtime)
+          print(existing or "")
+          PY
+          )
+          RUNTIME=$(echo "$SIM_INFO" | sed -n '1p')
+          UDID=$(echo "$SIM_INFO" | sed -n '2p')
+          if [ -z "$UDID" ]; then
+            UDID=$(xcrun simctl create "$SIM_NAME" com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$RUNTIME")
+          fi
+          echo "Using runtime=$RUNTIME udid=$UDID"
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
+          if ! xcodebuild -showdestinations $XCB_FLAGS 2>/dev/null | grep -q "$UDID"; then
+            echo "ERROR: Simulator $UDID is not listed in xcodebuild -showdestinations."
+            xcrun simctl list runtimes available
+            xcrun simctl list devices available
+            xcodebuild -showdestinations $XCB_FLAGS || true
+            exit 1
+          fi
 
       # Playback and Automix tests need a running audio clock. A virtual machine may have no
       # output device; BlackHole provides one.
@@ -99,6 +118,16 @@ jobs:
           fi
           xcrun simctl bootstatus "$SIM_UDID" -b > /dev/null
 
+      - name: Build for testing
+        run: |
+          set -o pipefail
+          # shellcheck disable=SC2086 # XCB_FLAGS is a list of flags
+          xcodebuild build-for-testing $XCB_FLAGS \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath .derived-ci -clonedSourcePackagesDirPath .spm \
+            -jobs "$(sysctl -n hw.ncpu)" ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO \
+            | xcbeautify --quiet --is-ci
+
       # Each test may take 60 s (180 s at most); a failed test is retried once.
       - name: Test
         env:
@@ -116,7 +145,7 @@ jobs:
             done
           fi
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
-            -destination "id=$SIM_UDID" \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -resultBundlePath "$RUNNER_TEMP/BitChord.xcresult" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 60 \
             -maximum-test-execution-time-allowance 180 \
