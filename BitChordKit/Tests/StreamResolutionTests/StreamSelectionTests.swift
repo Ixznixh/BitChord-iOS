@@ -54,6 +54,15 @@ final class StreamSelectionTests: XCTestCase {
         XCTAssertEqual(StreamSelection.download(maxKbps: 100, requireM4a: false).pick(from: visionOS)?.itag, 250)
     }
 
+    func testDownloadOpusHighBitrateRequiresPremiumAudio() throws {
+        var highOpus = try XCTUnwrap(visionOS.first { $0.itag == 251 })
+        highOpus.itag = 774
+        highOpus.averageBitrate = 256_000
+        let formats = visionOS + [highOpus]
+        XCTAssertEqual(StreamSelection.download(maxKbps: .max, requireM4a: false, premiumAudio: false).pick(from: formats)?.itag, 251)
+        XCTAssertEqual(StreamSelection.download(maxKbps: .max, requireM4a: false, premiumAudio: true).pick(from: formats)?.itag, 774)
+    }
+
     func testDynamicRangeCompressedAndDubbedRenditionsAreSkipped() throws {
         var drc = try XCTUnwrap(visionOS.first { $0.itag == 140 })
         drc.isDrc = true

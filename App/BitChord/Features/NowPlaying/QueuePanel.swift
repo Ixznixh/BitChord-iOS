@@ -106,6 +106,8 @@ struct QueuePanel: View {
                     }
                 }
                 .onChange(of: player.currentIndex) { _, _ in
+                    undoDismissTask?.cancel()
+                    undoSnapshot = nil
                     if hasScrolledOnce {
                         withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(QueueListAnchor.top, anchor: .top) }
                     } else {

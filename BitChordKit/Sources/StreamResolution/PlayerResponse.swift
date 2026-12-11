@@ -267,11 +267,14 @@ enum StreamSelection: Equatable, Sendable {
     /// the main iOS deviation — Android plays YouTube's Opus ladder.
     case playback(maxKbps: Int)
     /// Download: the container the destination requires, under the download ceiling.
-    case download(maxKbps: Int, requireM4a: Bool)
+    case download(maxKbps: Int, requireM4a: Bool, premiumAudio: Bool = false)
 
     var maxKbps: Int {
         switch self {
-        case .playback(let kbps), .download(let kbps, _): return kbps
+        case .playback(let kbps): return kbps
+        case .download(let kbps, let requireM4a, let premiumAudio):
+            if !requireM4a, !premiumAudio { return min(kbps, 160) }
+            return kbps
         }
     }
 
@@ -279,7 +282,7 @@ enum StreamSelection: Equatable, Sendable {
         guard format.isAudio, !format.isAlternateRendition else { return false }
         switch self {
         case .playback: return format.isMP4Audio
-        case .download(_, let requireM4a): return requireM4a ? format.isMP4Audio : format.isWebMOpus
+        case .download(_, let requireM4a, _): return requireM4a ? format.isMP4Audio : format.isWebMOpus
         }
     }
 

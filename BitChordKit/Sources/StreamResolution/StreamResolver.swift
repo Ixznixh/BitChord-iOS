@@ -218,7 +218,8 @@ public actor StreamResolver {
         _ videoId: String, maxKbps: Int, requireM4a: Bool = true
     ) async throws -> ResolvedYouTubeStream {
         guard YouTubeVideoId.isValid(videoId) else { throw StreamResolutionError.invalidVideoId(videoId) }
-        let selection = StreamSelection.download(maxKbps: maxKbps, requireM4a: requireM4a)
+        let premiumAuthorized = await configuration.premiumAudio() && (await auth?.streamAuthSession() != nil)
+        let selection = StreamSelection.download(maxKbps: maxKbps, requireM4a: requireM4a, premiumAudio: premiumAuthorized)
         var skip: Set<String> = []
         // Whether any client offered the container at all, as distinct from whether one could be
         // turned into a working URL. Only the second is worth "try again".

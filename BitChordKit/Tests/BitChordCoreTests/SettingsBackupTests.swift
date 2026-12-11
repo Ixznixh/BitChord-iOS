@@ -137,7 +137,7 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertEqual(s.repeatMode, .all)
         XCTAssertFalse(s.autoplay)
         XCTAssertEqual(s.themeMode, .light)
-        XCTAssertEqual(s.lyricsSources, [.lrcLib, .genius])
+        XCTAssertEqual(s.lyricsSources, [.lrcRed, .lrcLib, .genius])
         XCTAssertEqual(s.detailSongSort(for: "MPREb_abc"), .titleDesc)
         XCTAssertEqual(s.pinnedPlaylists, ["VLPL1", "VLPL2"])
         XCTAssertEqual(s.scrobbleDelayPercent, 0.75)

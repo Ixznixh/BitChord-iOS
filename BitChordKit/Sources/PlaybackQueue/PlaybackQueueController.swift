@@ -457,21 +457,24 @@ public final class PlaybackQueueController {
     public struct UndoSnapshot: Equatable, Sendable {
         public let songs: [Song]
         public let currentIndex: Int
+        public let currentEntryId: String?
     }
 
     /// Captures the current timeline so a destructive queue edit can be undone.
     public func captureUndoSnapshot() -> UndoSnapshot {
-        UndoSnapshot(songs: state.songs, currentIndex: state.currentIndex)
+        UndoSnapshot(songs: state.songs, currentIndex: state.currentIndex, currentEntryId: state.currentSong?.queueEntryId)
     }
 
-    /// Restores a previously captured queue snapshot.
+    /// Restores a previously captured queue snapshot while preserving the currently playing track.
     @discardableResult
     public func restoreQueue(_ snapshot: UndoSnapshot) -> QueueEditResult {
         guard !controlsLocked else { return .refusedByHost }
-        guard !snapshot.songs.isEmpty else { return .ignored }
+        guard !snapshot.songs.isEmpty,
+              state.currentSong?.queueEntryId == snapshot.currentEntryId,
+              snapshot.songs.indices.contains(snapshot.currentIndex)
+        else { return .ignored }
         onLocalIntent?()
-        let clampedIndex = min(max(snapshot.currentIndex, 0), snapshot.songs.count - 1)
-        commit(snapshot.songs, currentIndex: clampedIndex)
+        commit(snapshot.songs, currentIndex: snapshot.currentIndex)
         return .done
     }
 

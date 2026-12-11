@@ -120,16 +120,23 @@ final class SleepTimerTests: XCTestCase {
         XCTAssertEqual(SleepTimer.calculateFadeVolume(remainingMs: 5_000, fadeEnabled: false), 1, accuracy: 0.0001)
     }
 
-    func testQueueUndoSnapshotRestoresRemovedAndClearedSongs() {
+    func testQueueUndoSnapshotRestoresRemovedAndClearedSongsWithoutInterruptingPlayback() {
         let controller = PlaybackQueueController(settings: makeSettings())
         let songs = [testSong("a"), testSong("b"), testSong("c")]
         controller.setItems(songs, startIndex: 0)
+        var itemChanges = 0
+        controller.onCurrentItemChange = { _ in itemChanges += 1 }
         let snapshot = controller.captureUndoSnapshot()
         XCTAssertEqual(controller.removeFromQueue(at: 1), .done)
         XCTAssertEqual(controller.state.songs.map(\.videoId), ["a", "c"])
         XCTAssertEqual(controller.restoreQueue(snapshot), .done)
         XCTAssertEqual(controller.state.songs.map(\.videoId), ["a", "b", "c"])
         XCTAssertEqual(controller.state.currentIndex, 0)
+        XCTAssertEqual(itemChanges, 0, "restoring upcoming tracks must not interrupt active playback")
+
+        // Stale snapshot after track change is safely ignored.
+        XCTAssertEqual(controller.skipToNext(), .done)
+        XCTAssertEqual(controller.restoreQueue(snapshot), .ignored)
     }
 
     // MARK: With the queue

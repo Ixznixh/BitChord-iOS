@@ -22,7 +22,6 @@ struct SongActionsSheet: View {
 
     @Environment(AppModel.self) private var model
     @Environment(PlayerController.self) private var player
-    @Environment(AppSettings.self) private var settings
     @State private var customMinutes: Double = Double(SleepTimer.presets.first ?? 15)
     @Environment(\.dismiss) private var dismiss
     @State private var pickingSleepTimer = false
@@ -322,7 +321,6 @@ struct SleepTimerPicker: View {
     let onBack: () -> Void
 
     @Environment(PlayerController.self) private var player
-    @Environment(AppSettings.self) private var settings
     @State private var customMinutes: Double = Double(SleepTimer.presets.first ?? 15)
 
     var body: some View {
@@ -340,7 +338,6 @@ struct SleepTimerPicker: View {
             }
             SheetDivider(color: divider)
             customDurationRow
-            fadeOutRow
             if timer != nil {
                 SheetActionRow(symbol: AppSymbol.close, label: L10n.turnOffTimer, accent: accent, identifier: "sleepTimer.off") {
                     player.cancelSleepTimer()
@@ -388,21 +385,6 @@ struct SleepTimerPicker: View {
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 12)
-    }
-
-    private var fadeOutRow: some View {
-        @Bindable var settings = settings
-        return Toggle(isOn: $settings.sleepTimerFadeOut) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.sleepTimerFadeOut).font(CollectionsType.body)
-                Text(L10n.sleepTimerFadeOutSubtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .tint(accent)
-        .padding(.horizontal, 22)
-        .padding(.vertical, 10)
     }
 
     private func formattedDuration(_ minutes: Int) -> String {

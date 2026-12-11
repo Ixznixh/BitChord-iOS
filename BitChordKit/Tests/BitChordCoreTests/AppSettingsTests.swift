@@ -324,7 +324,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "audio_quality_cellular"), "MEDIUM")
         XCTAssertEqual(defaults.integer(forKey: "repeat_mode"), 1)
         XCTAssertEqual(defaults.string(forKey: "equalizer_bands"), "1.0,2.0,3.0,4.0,5.0,6.0,7.0")
-        XCTAssertEqual(defaults.string(forKey: "lyrics_source_order")?.hasPrefix("BINI_LYRICS,BETTER_LYRICS,"), true)
+        XCTAssertEqual(defaults.string(forKey: "lyrics_source_order")?.hasPrefix("LRC_RED,BINI_LYRICS,BETTER_LYRICS,"), true)
     }
 
     func testCredentialsGoToTheCredentialStoreNotUserDefaults() {
