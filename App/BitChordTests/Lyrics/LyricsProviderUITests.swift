@@ -17,22 +17,22 @@ final class LyricsProviderUITests: XCTestCase {
         let first = LyricsSession(repository: repository)
         first.load(LyricsDemo.track, preferences: LyricsPreferences(settings: settings))
         await waitUntil("the first lookup") { first.isChecked }
-        XCTAssertEqual(first.source, .biniLyrics)
+        XCTAssertEqual(first.source, .lrcRed)
 
         let top = try XCTUnwrap(settings.lyricsSourceOrder.first)
-        XCTAssertEqual(top, .biniLyrics)
+        XCTAssertEqual(top, .lrcRed)
         settings.lyricsSources = try XCTUnwrap(LyricsSourceSelection.toggling(top, in: settings.lyricsSources))
-        XCTAssertFalse(settings.lyricsSources.contains(.biniLyrics))
+        XCTAssertFalse(settings.lyricsSources.contains(.lrcRed))
 
         // Changing the enabled set re-runs the lookup for the same track.
         first.load(LyricsDemo.track, preferences: LyricsPreferences(settings: settings))
         await waitUntil("the second lookup") { first.isChecked }
-        XCTAssertEqual(first.source, .betterLyrics)
+        XCTAssertEqual(first.source, .biniLyrics)
         XCTAssertFalse(first.lines?.isEmpty ?? true)
     }
 
     func testTheLastSourceStandingCantBeUntickedAndOrderIsIndependent() {
-        XCTAssertEqual(LyricsSource.allCases.count, 16)
+        XCTAssertEqual(LyricsSource.allCases.count, 17)
         XCTAssertNil(LyricsSourceSelection.toggling(.genius, in: [.genius]))
         XCTAssertFalse(LyricsSourceSelection.isToggleable(.genius, in: [.genius]))
         XCTAssertTrue(LyricsSourceSelection.isToggleable(.lrcLib, in: [.genius]))
@@ -41,7 +41,7 @@ final class LyricsProviderUITests: XCTestCase {
         let settings = makeTestSettings()
         let order = LyricsSourceSelection.moving(settings.lyricsSourceOrder, from: IndexSet(integer: 0), to: 3)
         settings.lyricsSourceOrder = order
-        XCTAssertEqual(settings.lyricsSourceOrder[2], .biniLyrics)
+        XCTAssertEqual(settings.lyricsSourceOrder[2], .lrcRed)
         XCTAssertEqual(Set(settings.lyricsSourceOrder), Set(LyricsSource.allCases), "still every source")
         settings.resetLyricsSourceSettings()
         XCTAssertEqual(settings.lyricsSourceOrder, LyricsSource.allCases)
@@ -67,14 +67,14 @@ final class LyricsProviderUITests: XCTestCase {
         XCTAssertEqual(LyricsProviderRowState(source: .genius, state: .notFetched, current: false).mark, .search)
 
         XCTAssertEqual(LyricsProviderRowState.orderedSources([.genius, .lrcLib]).prefix(2), [.genius, .lrcLib])
-        XCTAssertEqual(LyricsProviderRowState.orderedSources([.genius]).count, 16)
+        XCTAssertEqual(LyricsProviderRowState.orderedSources([.genius]).count, 17)
     }
 
     func testPickingAFoundProviderSwitchesTheLyrics() async {
         let session = LyricsSession(repository: LyricsDemo.repository())
         session.load(LyricsDemo.track, preferences: .default)
         await waitUntil("lookup") { session.isChecked && session.providerStates[.lrcLib] == .found }
-        XCTAssertEqual(session.source, .biniLyrics)
+        XCTAssertEqual(session.source, .lrcRed)
         session.selectProvider(.lrcLib)
         XCTAssertEqual(session.source, .lrcLib)
         XCTAssertFalse(session.lines?.first(where: { !$0.isGap })?.isWordSynced ?? true, "LRCLIB's answer is line-synced")
