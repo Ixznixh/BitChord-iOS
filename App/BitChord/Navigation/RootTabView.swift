@@ -16,6 +16,7 @@ struct RootTabView: View {
     @Environment(\.locale) private var locale
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var downloadsReady = false
+    @State private var showingOnboarding = false
 
     var body: some View {
         @Bindable var router = router
@@ -42,6 +43,16 @@ struct RootTabView: View {
         .onChange(of: player.currentSong == nil) { _, nothingLoaded in
             // The queue was cleared under an open player.
             if nothingLoaded { router.nowPlaying.close() }
+        }
+        .sheet(isPresented: $showingOnboarding) {
+            OnboardingScreen()
+                .interactiveDismissDisabled()
+        }
+        .onAppear {
+            if !settings.onboardingCompleted,
+               ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+                showingOnboarding = true
+            }
         }
         .environment(\.downloadsReady, downloadsReady)
         // The account menu's answer for the identity requests act as (MainViewModel's

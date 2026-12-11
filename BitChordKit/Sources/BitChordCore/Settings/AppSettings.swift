@@ -316,6 +316,16 @@ public final class AppSettings {
         didSet { write(.sleepTimerFadeOut, sleepTimerFadeOut) }
     }
 
+    /// Whether the first-run onboarding flow has been completed.
+    public var onboardingCompleted: Bool = false {
+        didSet { write(.onboardingCompleted, onboardingCompleted) }
+    }
+
+    /// Preferred display name used when joining Listen Together parties.
+    public var listenTogetherNickname: String = "" {
+        didSet { write(.listenTogetherNickname, listenTogetherNickname) }
+    }
+
     /// Cover art as a full-bleed banner off the top of the screen rather than a square card.
     public var fullBleedArtwork: Bool = true {
         didSet { write(.fullBleedArtwork, fullBleedArtwork) }
@@ -942,6 +952,8 @@ public final class AppSettings {
         hideSongStatus = readBool(.hideSongStatus, default: false)
         youtubePremiumAudio = readBool(.youtubePremiumAudio, default: false)
         sleepTimerFadeOut = readBool(.sleepTimerFadeOut, default: false)
+        onboardingCompleted = readBool(.onboardingCompleted, default: false)
+        listenTogetherNickname = readString(.listenTogetherNickname) ?? ""
         fullBleedArtwork = readBool(.fullBleedArtwork, default: true)
         legacyMeshGradient = readBool(.legacyMeshGradient, default: false)
         lastPlayerScreen = readEnum(.lastPlayerScreen, default: .main)

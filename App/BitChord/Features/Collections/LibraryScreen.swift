@@ -17,6 +17,7 @@ import SwiftUI
 struct LibraryScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(AppSettings.self) private var settings
+    @State private var showingSpotifyImport = false
 
     private var store: CollectionsStore { CollectionsStore.shared(for: model) }
 
@@ -66,6 +67,9 @@ struct LibraryScreen: View {
             await store.libraryShown()
         }
         .task { await store.loadReplay() }
+        .sheet(isPresented: $showingSpotifyImport) {
+            SpotifyImportSheet()
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.library")
     }
@@ -94,6 +98,9 @@ struct LibraryScreen: View {
         LibraryGridShelf(shelf: shelf, pinned: pinned, onOpen: open, onLongPress: longPress, leading: {
             NewShelfCard(label: L10n.newPlaylist, subtitle: L10n.savedToYoutubeMusic) {
                 model.router.present(.playlistPicker([]))
+            }
+            NewShelfCard(label: L10n.spotifyImportTitle, subtitle: L10n.spotifyImportButton) {
+                showingSpotifyImport = true
             }
         }, onShowAll: { showAll(shelf) })
     }
