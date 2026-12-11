@@ -13,7 +13,7 @@ public actor ScrobbleOutbox {
         public let artist: String
         public let track: String
         public let album: String?
-        public let timestampSeconds: Int
+        public let timestampSeconds: Int64
         public let durationSeconds: Int?
         public var attempts: Int
 
@@ -23,7 +23,7 @@ public actor ScrobbleOutbox {
             artist: String,
             track: String,
             album: String? = nil,
-            timestampSeconds: Int,
+            timestampSeconds: Int64,
             durationSeconds: Int? = nil,
             attempts: Int = 0
         ) {
