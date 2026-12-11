@@ -517,8 +517,14 @@ public actor InnerTubeClient {
     /// Like ``postMusic(_:query:body:)`` but deliberately without the session, so YouTube Music does
     /// not record the call against any account — for typeahead lookups whose intermediate keystrokes
     /// must stay anonymous.
-    func postMusicAnonymous(_ endpoint: String, body extras: InnerTubeJSONObject) async throws -> InnerTubeJSON {
-        let clientVersion = webRemixVersion
+    func postMusicAnonymous(
+        _ endpoint: String,
+        clientId: String = InnerTubeClient.webRemixClientId,
+        clientName: String = "WEB_REMIX",
+        clientVersion: String? = nil,
+        body extras: InnerTubeJSONObject
+    ) async throws -> InnerTubeJSON {
+        let resolvedVersion = clientVersion ?? webRemixVersion
         return try await withRetry { () async throws -> InnerTubeJSON in
             var components = URLComponents(string: "\(Self.musicBase)/\(endpoint)")!
             components.queryItems = [URLQueryItem(name: "prettyPrint", value: "false")]
@@ -529,23 +535,30 @@ public actor InnerTubeClient {
             request.setValue(Self.musicOrigin, forHTTPHeaderField: "X-Origin")
             request.setValue(Self.musicOrigin, forHTTPHeaderField: "Origin")
             request.setValue("\(Self.musicOrigin)/", forHTTPHeaderField: "Referer")
-            request.setValue(Self.webRemixClientId, forHTTPHeaderField: "X-YouTube-Client-Name")
-            request.setValue(clientVersion, forHTTPHeaderField: "X-YouTube-Client-Version")
+            request.setValue(clientId, forHTTPHeaderField: "X-YouTube-Client-Name")
+            request.setValue(resolvedVersion, forHTTPHeaderField: "X-YouTube-Client-Version")
             if let visitorData { request.setValue(visitorData, forHTTPHeaderField: "X-Goog-Visitor-Id") }
             // No Cookie / Authorization headers, and no onBehalfOfUser — no account context.
-            request.httpBody = requestBody(clientVersion: clientVersion, language: "en", onBehalfOfUser: nil, extras: extras).serialized()
+            request.httpBody = requestBody(
+                clientName: clientName,
+                clientVersion: resolvedVersion,
+                language: "en",
+                onBehalfOfUser: nil,
+                extras: extras
+            ).serialized()
             return try Self.jsonObject(from: try await send(request, label: endpoint).0, label: endpoint)
         }
     }
 
     private func requestBody(
+        clientName: String = "WEB_REMIX",
         clientVersion: String,
         language: String,
         onBehalfOfUser: String?,
         extras: InnerTubeJSONObject
     ) -> InnerTubeJSON {
         var client = InnerTubeJSONObject([
-            "clientName": "WEB_REMIX",
+            "clientName": .string(clientName),
             "clientVersion": .string(clientVersion),
             "hl": .string(language),
             "gl": .string(Self.region),

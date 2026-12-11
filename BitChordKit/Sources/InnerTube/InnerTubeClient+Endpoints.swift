@@ -13,6 +13,19 @@ extension InnerTubeClient {
         return try await postMusic("browse", body: body)
     }
 
+    /// Mobile `browse` using `ANDROID_MUSIC` so YouTube Music returns `timedLyricsData` when available.
+    public func browseMobile(_ browseId: String, params: String? = nil) async throws -> InnerTubeJSON {
+        var body = InnerTubeJSONObject(["browseId": .string(browseId)])
+        if let params { body["params"] = .string(params) }
+        return try await postMusicAnonymous(
+            "browse",
+            clientId: "21",
+            clientName: "ANDROID_MUSIC",
+            clientVersion: "7.21.50",
+            body: body
+        )
+    }
+
     /// The next page of a paged browse response — playlists and library feeds come back roughly 100
     /// rows at a time. The web client passes the token in the body and the older query-string form
     /// is still honoured; both are sent so either is enough.

@@ -74,6 +74,7 @@ public final class LyricsRepository: Sendable {
         let paxSenix = PaxSenixProvider(session: session)
         let bini = BiniLyricsProvider(session: session)
         var providers: [LyricsSource: any LyricsProvider] = [
+            .lrcRed: LrcRedProvider(session: session),
             .biniLyrics: bini,
             .betterLyrics: BetterLyricsProvider(endpoint: .apple, session: session),
             .betterLyricsPortato: BetterLyricsProvider(endpoint: .portato, session: session),

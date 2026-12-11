@@ -120,6 +120,10 @@ struct InnerTubeLyricsClient: LyricsInnerTubeClient {
         try await client.browse(browseId, params: params).serialized()
     }
 
+    func browseMobile(browseId: String, params: String?) async throws -> Data {
+        try await client.browseMobile(browseId, params: params).serialized()
+    }
+
     func transcript(videoId: String) async throws -> Data {
         try await client.transcript(videoId: videoId).serialized()
     }

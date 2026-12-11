@@ -12,6 +12,7 @@ import Foundation
 /// lead because their catalogue carries the voices; BiniLyrics goes first because it answers to a
 /// recording rather than a name and is where the ISRC the others use comes from.
 public enum LyricsSource: String, Codable, Hashable, Sendable, CaseIterable, Identifiable {
+    case lrcRed = "LRC_RED"
     case biniLyrics = "BINI_LYRICS"
     case betterLyrics = "BETTER_LYRICS"
     case betterLyricsPortato = "BETTER_LYRICS_PORTATO"
@@ -33,6 +34,7 @@ public enum LyricsSource: String, Codable, Hashable, Sendable, CaseIterable, Ide
 
     public var label: String {
         switch self {
+        case .lrcRed: return "lrc.red"
         case .biniLyrics: return "BiniLyrics"
         case .betterLyrics: return "BetterLyrics"
         case .betterLyricsPortato: return "BetterLyrics Portato"
@@ -54,6 +56,7 @@ public enum LyricsSource: String, Codable, Hashable, Sendable, CaseIterable, Ide
 
     public var detail: String {
         switch self {
+        case .lrcRed: return "Apple timings by recording, syllable by syllable"
         case .biniLyrics: return "The same Apple timings, matched on the recording itself"
         case .betterLyrics: return "Apple Music timings, word by word"
         case .betterLyricsPortato: return "QQ Music karaoke timings through BetterLyrics"
@@ -64,7 +67,7 @@ public enum LyricsSource: String, Codable, Hashable, Sendable, CaseIterable, Ide
         case .simpMusic: return "Matched on the video, so never the wrong edit"
         case .unison: return "Contributed by listeners, so it has what nobody licensed"
         case .youtubeTranscript: return "Timed captions matched to the exact playing video"
-        case .youtubeMusic: return "Plain lyrics from the playing video's Lyrics tab"
+        case .youtubeMusic: return "Timed lyrics from the playing video's Lyrics tab"
         case .megalobiz: return "Community-made, whole-line LRC"
         case .kuGou: return "Whole lines, strong outside the English catalogue"
         case .lrcLib: return "Whole lines only, and always up"
@@ -76,7 +79,7 @@ public enum LyricsSource: String, Codable, Hashable, Sendable, CaseIterable, Ide
     /// Whether it can return per-word timings, or only whole lines.
     public var wordSynced: Bool {
         switch self {
-        case .biniLyrics, .betterLyrics, .betterLyricsPortato, .paxSenix, .paxSenixMusixmatch,
+        case .lrcRed, .biniLyrics, .betterLyrics, .betterLyricsPortato, .paxSenix, .paxSenixMusixmatch,
              .lyricsPlus, .simpMusic, .unison:
             return true
         case .paxSenixSpotify, .youtubeTranscript, .youtubeMusic, .megalobiz, .kuGou, .lrcLib,
