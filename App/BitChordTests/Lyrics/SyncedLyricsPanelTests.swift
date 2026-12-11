@@ -594,10 +594,11 @@ final class SyncedLyricsPanelTests: XCTestCase {
                 if let last {
                     let maximumTravel = CGFloat(1_400 * now.timeIntervalSince(last.at) + 8)
                     for ((text, was), top) in zip(zip(below, last.tops), tops) {
-                        if let prior = pending.removeValue(forKey: text), abs(top - prior.was) > 1 {
-                            jumps.append(prior.note)
-                        }
-                        if abs(top - was) > maximumTravel, pending[text] == nil {
+                        if let prior = pending.removeValue(forKey: text) {
+                            if abs(top - prior.was) > 1 {
+                                jumps.append(prior.note)
+                            }
+                        } else if abs(top - was) > maximumTravel {
                             pending[text] = (was, "\(text) \(Int(was - 120)) to \(Int(top - 120)) at \(clock.positionMs) ms")
                         }
                     }
