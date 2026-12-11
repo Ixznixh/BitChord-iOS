@@ -318,14 +318,14 @@ final class NowPlayingScreenTests: XCTestCase {
             coverSlid = max(coverSlid, abs(cover.view.layer.presentation()?.frame.minY ?? 0))
             if cover.isBeingDismissed, cover.transitionCoordinator?.isAnimated == true { animatedDismissal = true }
             let top = handle.accessibilityFrame.minY
-            if app.router.nowPlaying.isPresented {
+            if app.router.nowPlaying.isPresented || (cover.view.window != nil && coverSlid < 0.5) {
                 if top < lastWhileUp - 0.5 { movedBackUp = true }
                 lastWhileUp = top
                 if midway == nil, top > window.bounds.height / 3 {
                     midway = windowFrame(window, "np-close-midway")
                 }
             }
-            try await Task.sleep(for: .milliseconds(8))
+            try await Task.sleep(for: .milliseconds(4))
         }
 
         XCTAssertNil(host.presentedViewController, "the player never went")

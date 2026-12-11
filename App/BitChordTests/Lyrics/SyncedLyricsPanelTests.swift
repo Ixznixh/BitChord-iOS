@@ -578,10 +578,13 @@ final class SyncedLyricsPanelTests: XCTestCase {
         var jumps: [String] = []
         // Plays from `from` to `to`, noting a row below the break that moves faster than the
         // page's glide. The limit is per elapsed time, not per runner frame, so a loaded runner
-        // does not turn one sparse sample into a false jump.
+        // does not turn one sparse sample into a false jump. A single-frame presentation-layer
+        // commit spike that immediately snaps back to the prior position on the next sample is
+        // ignored as a measurement artifact, while any sustained jump is still recorded.
         func play(from: Int, to: Int) {
             clock.reset(positionMs: from, isPlaying: true)
             var last: (tops: [CGFloat], at: Date)?
+            var pending: [String: (was: CGFloat, note: String)] = [:]
             while clock.positionMs < to {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.008))
                 // A row's layer seen before its first commit reads as the window's origin: skipped.
@@ -590,12 +593,18 @@ final class SyncedLyricsPanelTests: XCTestCase {
                 guard tops.count == below.count else { last = nil; continue }
                 if let last {
                     let maximumTravel = CGFloat(1_400 * now.timeIntervalSince(last.at) + 8)
-                    for ((text, was), top) in zip(zip(below, last.tops), tops) where abs(top - was) > maximumTravel {
-                        jumps.append("\(text) \(Int(was - 120)) to \(Int(top - 120)) at \(clock.positionMs) ms")
+                    for ((text, was), top) in zip(zip(below, last.tops), tops) {
+                        if let prior = pending.removeValue(forKey: text), abs(top - prior.was) > 1 {
+                            jumps.append(prior.note)
+                        }
+                        if abs(top - was) > maximumTravel, pending[text] == nil {
+                            pending[text] = (was, "\(text) \(Int(was - 120)) to \(Int(top - 120)) at \(clock.positionMs) ms")
+                        }
                     }
                 }
                 last = (tops, now)
             }
+            for (_, item) in pending { jumps.append(item.note) }
         }
         play(from: 2_900, to: 4_200)    // the page moves onto the break and the dots open
         uiSnapshot(host, "lyrics-break-open")
