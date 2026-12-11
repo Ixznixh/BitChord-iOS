@@ -173,8 +173,8 @@ final class LoopbackHTTPServer: @unchecked Sendable {
             }
             listener.start(queue: queue)
         }
-        let listener = self.listener
-        test.addTeardownBlock { listener.cancel() }
+        let activeListener = self.listener
+        test.addTeardownBlock { activeListener.cancel() }
     }
 
     private func receive(_ connection: NWConnection, buffer: Data) {
