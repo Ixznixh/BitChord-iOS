@@ -238,6 +238,8 @@ enum L10n {
     static var checking: String { tr("checking") }
     /// Chinese (Simplified)
     static var chinese: String { tr("chinese") }
+    /// Chinese (Traditional)
+    static var chineseTraditional: String { tr("chinese_traditional") }
     /// Choose a channel
     static var chooseAChannel: String { tr("choose_a_channel") }
     /// Choose file
@@ -582,6 +584,8 @@ enum L10n {
     static var hideVolumeBarSubtitle: String { tr("hide_volume_bar_subtitle") }
     /// Keep a diagnostic log
     static var keepDiagnosticLog: String { tr("keep_diagnostic_log") }
+    /// Korean
+    static var korean: String { tr("korean") }
     /// Writes what BitChord does to a file on this device, to help find bugs.
     static var keepDiagnosticLogSubtitle: String { tr("keep_diagnostic_log_subtitle") }
     /// Share diagnostic log

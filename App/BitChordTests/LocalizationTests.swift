@@ -29,6 +29,12 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(L10n.cancel, "Abbrechen")
         LanguageBundle.override = "he"
         XCTAssertEqual(L10n.cancel, "ביטול")
+        LanguageBundle.override = "ko"
+        XCTAssertEqual(L10n.cancel, "취소")
+        XCTAssertEqual(L10n.korean, "한국어")
+        LanguageBundle.override = "zh-Hant"
+        XCTAssertEqual(L10n.cancel, "取消")
+        XCTAssertEqual(L10n.chineseTraditional, "中文（繁體）")
     }
 
     func testRussianUsesAllPluralCategories() {
