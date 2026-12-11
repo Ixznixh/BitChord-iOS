@@ -22,6 +22,8 @@ public actor StreamResolver {
         public var playbackCeilingKbps: @Sendable () -> Int = { Int.max }
         /// `hl` for requests (Android: `Innertube.currentLanguage`).
         public var language: @Sendable () -> String = { "en" }
+        /// Whether the signed-in account has YouTube Premium audio enabled.
+        public var premiumAudio: @Sendable () async -> Bool = { false }
         /// How long a probed URL is reused. Google issues them with hours of validity, but a URL
         /// is tied to the playback session that minted it, and holding one indefinitely lets a
         /// stale entry survive long enough to fail a play. Twenty minutes covers a track and the

@@ -306,6 +306,11 @@ public final class AppSettings {
         didSet { write(.hideSongStatus, hideSongStatus) }
     }
 
+    /// Whether the signed-in account has YouTube Premium audio enabled.
+    public var youtubePremiumAudio: Bool = false {
+        didSet { write(.youtubePremiumAudio, youtubePremiumAudio) }
+    }
+
     /// Cover art as a full-bleed banner off the top of the screen rather than a square card.
     public var fullBleedArtwork: Bool = true {
         didSet { write(.fullBleedArtwork, fullBleedArtwork) }
@@ -930,6 +935,7 @@ public final class AppSettings {
         hideVolumeBar = readBool(.hideVolumeBar, default: false)
         showQueueHistory = readBool(.showQueueHistory, default: false)
         hideSongStatus = readBool(.hideSongStatus, default: false)
+        youtubePremiumAudio = readBool(.youtubePremiumAudio, default: false)
         fullBleedArtwork = readBool(.fullBleedArtwork, default: true)
         legacyMeshGradient = readBool(.legacyMeshGradient, default: false)
         lastPlayerScreen = readEnum(.lastPlayerScreen, default: .main)

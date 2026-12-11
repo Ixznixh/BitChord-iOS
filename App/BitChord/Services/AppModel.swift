@@ -426,6 +426,7 @@ final class AppModel {
         configuration.catalog = streamCatalog
         configuration.playbackCeilingKbps = { ceiling.effectiveQuality.maxKbps ?? Int.max }
         configuration.language = { InnerTubeLocale.currentLanguage() }
+        configuration.premiumAudio = { await AppSettings.shared.youtubePremiumAudio }
         return configuration
     }
 

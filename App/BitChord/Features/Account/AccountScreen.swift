@@ -17,6 +17,7 @@ struct AccountScreen: View {
     @State private var alert: AccountAlert?
 
     var body: some View {
+        @Bindable var settings = settings
         let identity = AccountIdentity(model.accounts)
         List {
             Section {
@@ -43,6 +44,9 @@ struct AccountScreen: View {
                     SettingsRow(symbol: "person.2.circle", title: L10n.listenAs,
                                 subtitle: identity.channelName ?? L10n.defaultYoutubeProfile,
                                 action: switchChannel)
+                    SettingsToggleRow(symbol: "sparkles", title: L10n.youtubePremiumAudio,
+                                      subtitle: L10n.youtubePremiumAudioSubtitle,
+                                      isOn: $settings.youtubePremiumAudio)
                 }
                 SettingsGroup {
                     SettingsCenteredActionRow(label: L10n.signOut) {

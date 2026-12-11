@@ -35,6 +35,7 @@ extension AppSettings {
         case dontRepeatSuggestions = "dont_repeat_suggestions"
         case preferMusicOnly = "prefer_music_only"
         case smartVersionAlignment = "smart_version_alignment"
+        case youtubePremiumAudio = "youtube_premium_audio"
         case audioCacheLimitBytes = "audio_cache_limit_bytes"
 
         // Equalizer

@@ -21,6 +21,8 @@ final class SettingsBackupTests: XCTestCase {
     /// The done criterion: a file exported on one iPhone restores stats (and settings) on another.
     func testAFileExportedOnOnePhoneRestoresStatsAndSettingsOnAnother() throws {
         let phoneA = makeSettingsTestSettings()
+        XCTAssertFalse(phoneA.youtubePremiumAudio)
+        phoneA.youtubePremiumAudio = true
         phoneA.crossfadeSeconds = 7
         phoneA.themeMode = .light
         phoneA.lastfmSessionKey = "secret-session"
