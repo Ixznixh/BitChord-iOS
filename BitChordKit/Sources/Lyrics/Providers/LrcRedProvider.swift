@@ -122,7 +122,7 @@ public struct LrcRedProvider: LyricsProvider, Sendable {
     }
 
     private static func versionOf(_ title: String) -> Set<String> {
-        let bracketParts = bracketed.matches(in: title).map(\.value).joined(separator: " ")
+        let bracketParts = bracketed.allMatches(in: title).map(\.value).joined(separator: " ")
         let dashParts: String
         if let range = title.range(of: " - ") {
             dashParts = String(title[range.upperBound...])
