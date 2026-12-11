@@ -364,6 +364,15 @@ final class PlayerController {
     @discardableResult
     func clearQueue() -> QueueEditResult { refusalNotice(queue.clearUserQueue()) }
 
+    func captureQueueUndoSnapshot() -> PlaybackQueueController.UndoSnapshot {
+        queue.captureUndoSnapshot()
+    }
+
+    @discardableResult
+    func restoreQueue(_ snapshot: PlaybackQueueController.UndoSnapshot) -> QueueEditResult {
+        refusalNotice(queue.restoreQueue(snapshot))
+    }
+
     // MARK: - Transport
 
     func togglePlayPause() {

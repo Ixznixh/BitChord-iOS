@@ -19,6 +19,34 @@ public final class SleepTimer {
     /// Durations offered in the picker, in minutes.
     public static let presets = [15, 30, 45, 60]
 
+    /// Custom duration slider step, in minutes.
+    public static let stepMinutes = 5
+
+    /// Longest custom duration, in minutes (12 hours).
+    public static let maxMinutes = 720
+
+    /// Fade-out window before the sleep timer pauses, in milliseconds.
+    public static let fadeOutDurationMs: Int64 = 30_000
+
+    /// Custom duration in minutes for a slider fraction in `0...1`.
+    public static func minutesAt(fraction: Float) -> Int {
+        let clamped = min(max(fraction, 0), 1)
+        let raw = Float(stepMinutes) + clamped * Float(maxMinutes - stepMinutes)
+        return Int((raw / Float(stepMinutes)).rounded()) * stepMinutes
+    }
+
+    /// Normalized slider fraction in `0...1` for a custom duration in minutes.
+    public static func fractionOf(minutes: Int) -> Float {
+        let clamped = min(max(minutes, stepMinutes), maxMinutes)
+        return Float(clamped - stepMinutes) / Float(maxMinutes - stepMinutes)
+    }
+
+    /// Volume multiplier (`0...1`) over the fade-out window before a sleep timer pauses.
+    public static func calculateFadeVolume(remainingMs: Int64, fadeDurationMs: Int64 = fadeOutDurationMs, fadeEnabled: Bool) -> Float {
+        guard fadeEnabled, fadeDurationMs > 0, remainingMs < fadeDurationMs else { return 1 }
+        return min(max(Float(remainingMs) / Float(fadeDurationMs), 0), 1)
+    }
+
     /// When a timed preset fires, or nil when none is set.
     public private(set) var deadline: ContinuousClock.Instant?
 

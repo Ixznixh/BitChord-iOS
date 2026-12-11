@@ -3,6 +3,7 @@ import Downloads
 import InnerTube
 import Playback
 import PlaybackPolicy
+import PlaybackQueue
 import SwiftUI
 import Theming
 
@@ -21,6 +22,8 @@ struct SongActionsSheet: View {
 
     @Environment(AppModel.self) private var model
     @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
+    @State private var customMinutes: Double = Double(SleepTimer.presets.first ?? 15)
     @Environment(\.dismiss) private var dismiss
     @State private var pickingSleepTimer = false
     @State private var links: Song?
@@ -319,6 +322,8 @@ struct SleepTimerPicker: View {
     let onBack: () -> Void
 
     @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
+    @State private var customMinutes: Double = Double(SleepTimer.presets.first ?? 15)
 
     var body: some View {
         let timer = player.sleepTimer
@@ -333,6 +338,9 @@ struct SleepTimerPicker: View {
             ForEach(SleepTimerRequest.presetMinutes, id: \.self) { minutes in
                 presetOption(minutes, timer: timer)
             }
+            SheetDivider(color: divider)
+            customDurationRow
+            fadeOutRow
             if timer != nil {
                 SheetActionRow(symbol: AppSymbol.close, label: L10n.turnOffTimer, accent: accent, identifier: "sleepTimer.off") {
                     player.cancelSleepTimer()
@@ -350,6 +358,59 @@ struct SleepTimerPicker: View {
             return L10n.pauseCountdown(String(format: "%d:%02d", seconds / 60, seconds % 60))
         }
         return timer?.afterTrack == true ? L10n.pauseAfterSong : L10n.pauseAfterAWhile
+    }
+
+    private var customDurationRow: some View {
+        let minutes = Int(customMinutes)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(L10n.sleepTimerCustom).font(CollectionsType.body)
+                Spacer()
+                Text(formattedDuration(minutes))
+                    .font(CollectionsType.body)
+                    .foregroundStyle(accent)
+            }
+            HStack(spacing: 12) {
+                Slider(
+                    value: $customMinutes,
+                    in: Double(SleepTimer.stepMinutes)...Double(SleepTimer.maxMinutes),
+                    step: Double(SleepTimer.stepMinutes)
+                )
+                .tint(accent)
+                Button(L10n.save) {
+                    Haptics.shared.play(.select)
+                    player.startSleepTimer(minutes: minutes)
+                    onBack()
+                }
+                .font(CollectionsType.body.weight(.semibold))
+                .foregroundStyle(accent)
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 12)
+    }
+
+    private var fadeOutRow: some View {
+        @Bindable var settings = settings
+        return Toggle(isOn: $settings.sleepTimerFadeOut) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.sleepTimerFadeOut).font(CollectionsType.body)
+                Text(L10n.sleepTimerFadeOutSubtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .tint(accent)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 10)
+    }
+
+    private func formattedDuration(_ minutes: Int) -> String {
+        if minutes >= 60, minutes % 60 == 0 {
+            let hours = minutes / 60
+            return hours == 1 ? L10n.oneHour : L10n.hourCount(hours)
+        }
+        return L10n.minuteCount(minutes)
     }
 
     private func presetOption(_ minutes: Int, timer: SleepTimerState?) -> some View {

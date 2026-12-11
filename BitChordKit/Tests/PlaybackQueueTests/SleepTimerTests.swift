@@ -109,6 +109,29 @@ final class SleepTimerTests: XCTestCase {
         XCTAssertEqual(count, 0)
     }
 
+    func testCustomDurationSliderMappingAndFadeVolume() {
+        XCTAssertEqual(SleepTimer.minutesAt(fraction: 0), SleepTimer.stepMinutes)
+        XCTAssertEqual(SleepTimer.minutesAt(fraction: 1), SleepTimer.maxMinutes)
+        XCTAssertEqual(SleepTimer.fractionOf(minutes: SleepTimer.stepMinutes), 0, accuracy: 0.0001)
+        XCTAssertEqual(SleepTimer.fractionOf(minutes: SleepTimer.maxMinutes), 1, accuracy: 0.0001)
+        XCTAssertEqual(SleepTimer.calculateFadeVolume(remainingMs: 30_000, fadeEnabled: true), 1, accuracy: 0.0001)
+        XCTAssertEqual(SleepTimer.calculateFadeVolume(remainingMs: 15_000, fadeEnabled: true), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(SleepTimer.calculateFadeVolume(remainingMs: 0, fadeEnabled: true), 0, accuracy: 0.0001)
+        XCTAssertEqual(SleepTimer.calculateFadeVolume(remainingMs: 5_000, fadeEnabled: false), 1, accuracy: 0.0001)
+    }
+
+    func testQueueUndoSnapshotRestoresRemovedAndClearedSongs() {
+        let controller = PlaybackQueueController(settings: makeSettings())
+        let songs = [testSong("a"), testSong("b"), testSong("c")]
+        controller.setItems(songs, startIndex: 0)
+        let snapshot = controller.captureUndoSnapshot()
+        XCTAssertEqual(controller.removeFromQueue(at: 1), .done)
+        XCTAssertEqual(controller.state.songs.map(\.videoId), ["a", "c"])
+        XCTAssertEqual(controller.restoreQueue(snapshot), .done)
+        XCTAssertEqual(controller.state.songs.map(\.videoId), ["a", "b", "c"])
+        XCTAssertEqual(controller.state.currentIndex, 0)
+    }
+
     // MARK: With the queue
 
     func testEndOfThisTrackPausesOnTheNextTransitionAndIsSpent() {

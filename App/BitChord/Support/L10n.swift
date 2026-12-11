@@ -1286,6 +1286,8 @@ enum L10n {
     static func qualityPerTrack(_ a1: String, _ a2: String) -> String { String(format: tr("quality_per_track"), locale: LanguageBundle.locale, a1, a2) }
     /// Queue
     static var queue: String { tr("queue") }
+    /// Undo
+    static var queueUndoAction: String { tr("queue_undo_action") }
     /// Queued
     static var queued: String { tr("queued") }
     /// %1$s radio started
@@ -1596,6 +1598,12 @@ enum L10n {
     static var skipSilenceSubtitle: String { tr("skip_silence_subtitle") }
     /// Sleep timer
     static var sleepTimer: String { tr("sleep_timer") }
+    /// Custom
+    static var sleepTimerCustom: String { tr("sleep_timer_custom") }
+    /// Fade out before pausing
+    static var sleepTimerFadeOut: String { tr("sleep_timer_fade_out") }
+    /// Gradually lowers volume over the last 30 seconds
+    static var sleepTimerFadeOutSubtitle: String { tr("sleep_timer_fade_out_subtitle") }
     /// Smart audio alignment
     static var smartVersionAlignment: String { tr("smart_version_alignment") }
     /// Analyze audio waveforms to match the exact corresponding playback moment

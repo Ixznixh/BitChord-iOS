@@ -453,6 +453,28 @@ public final class PlaybackQueueController {
         return .done
     }
 
+    /// Snapshot of queue songs and active index for UI undo.
+    public struct UndoSnapshot: Equatable, Sendable {
+        public let songs: [Song]
+        public let currentIndex: Int
+    }
+
+    /// Captures the current timeline so a destructive queue edit can be undone.
+    public func captureUndoSnapshot() -> UndoSnapshot {
+        UndoSnapshot(songs: state.songs, currentIndex: state.currentIndex)
+    }
+
+    /// Restores a previously captured queue snapshot.
+    @discardableResult
+    public func restoreQueue(_ snapshot: UndoSnapshot) -> QueueEditResult {
+        guard !controlsLocked else { return .refusedByHost }
+        guard !snapshot.songs.isEmpty else { return .ignored }
+        onLocalIntent?()
+        let clampedIndex = min(max(snapshot.currentIndex, 0), snapshot.songs.count - 1)
+        commit(snapshot.songs, currentIndex: clampedIndex)
+        return .done
+    }
+
     /// "Clear": drops the tracks the user queued by hand. What's playing, the album and AutoPlay stay.
     @discardableResult
     public func clearUserQueue() -> QueueEditResult {

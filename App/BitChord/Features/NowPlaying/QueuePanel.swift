@@ -16,6 +16,8 @@ import SwiftUI
 struct QueuePanel: View {
     @Environment(PlayerController.self) private var player
     @State private var hasScrolledOnce = false
+    @State private var undoSnapshot: PlaybackQueueController.UndoSnapshot?
+    @State private var undoDismissTask: Task<Void, Never>?
 
     var body: some View {
         let sections = player.sections
@@ -122,6 +124,26 @@ struct QueuePanel: View {
             }
         }
         .accessibilityIdentifier("nowPlaying.queuePanel")
+        .overlay(alignment: .bottom) {
+            if let snapshot = undoSnapshot {
+                Button {
+                    Haptics.shared.play(.select)
+                    undoDismissTask?.cancel()
+                    undoSnapshot = nil
+                    withAnimation(.easeOut(duration: 0.2)) { _ = player.restoreQueue(snapshot) }
+                } label: {
+                    Label(L10n.queueUndoAction, systemImage: "arrow.uturn.backward")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Capsule().fill(.white.opacity(0.92)))
+                        .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
+                }
+                .padding(.bottom, 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
     }
 
     @ViewBuilder
@@ -145,12 +167,28 @@ struct QueuePanel: View {
 
     private func remove(_ row: QueueRow) {
         Haptics.shared.play(.tap)
-        withAnimation(.easeOut(duration: 0.2)) { _ = player.remove(at: row.timelineIndex) }
+        let snapshot = player.captureQueueUndoSnapshot()
+        let result = withAnimation(.easeOut(duration: 0.2)) { player.remove(at: row.timelineIndex) }
+        if result == .done { presentUndo(snapshot) }
     }
 
     private func clear() {
         Haptics.shared.play(.toggleOff)
-        withAnimation(.easeOut(duration: 0.2)) { _ = player.clearQueue() }
+        let snapshot = player.captureQueueUndoSnapshot()
+        let result = withAnimation(.easeOut(duration: 0.2)) { player.clearQueue() }
+        if result == .done { presentUndo(snapshot) }
+    }
+
+    private func presentUndo(_ snapshot: PlaybackQueueController.UndoSnapshot) {
+        undoDismissTask?.cancel()
+        withAnimation(.easeOut(duration: 0.2)) { undoSnapshot = snapshot }
+        undoDismissTask = Task {
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation(.easeOut(duration: 0.2)) { undoSnapshot = nil }
+            }
+        }
     }
 
     private func move(in rows: [QueueRow], offsets: IndexSet, destination: Int) {

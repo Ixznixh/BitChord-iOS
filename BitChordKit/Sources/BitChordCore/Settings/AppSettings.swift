@@ -311,6 +311,11 @@ public final class AppSettings {
         didSet { write(.youtubePremiumAudio, youtubePremiumAudio) }
     }
 
+    /// Gradually lowers playback volume over the last 30 seconds before a sleep timer pauses.
+    public var sleepTimerFadeOut: Bool = false {
+        didSet { write(.sleepTimerFadeOut, sleepTimerFadeOut) }
+    }
+
     /// Cover art as a full-bleed banner off the top of the screen rather than a square card.
     public var fullBleedArtwork: Bool = true {
         didSet { write(.fullBleedArtwork, fullBleedArtwork) }
@@ -936,6 +941,7 @@ public final class AppSettings {
         showQueueHistory = readBool(.showQueueHistory, default: false)
         hideSongStatus = readBool(.hideSongStatus, default: false)
         youtubePremiumAudio = readBool(.youtubePremiumAudio, default: false)
+        sleepTimerFadeOut = readBool(.sleepTimerFadeOut, default: false)
         fullBleedArtwork = readBool(.fullBleedArtwork, default: true)
         legacyMeshGradient = readBool(.legacyMeshGradient, default: false)
         lastPlayerScreen = readEnum(.lastPlayerScreen, default: .main)
