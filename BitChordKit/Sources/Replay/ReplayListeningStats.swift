@@ -385,7 +385,6 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
     public func summary(for period: ReplayPeriod, today todayDate: Date? = nil) -> ReplaySummary {
         flush()
         let today = todayDate ?? now()
-        let todayMonth = ReplayMonth(today, calendar: calendar)
         let dayKey = String(format: "%04d-%02d-%02d",
                             calendar.component(.year, from: today),
                             calendar.component(.month, from: today),
@@ -398,8 +397,10 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
             }
         }
         var merger = ReplayBucketMerger()
-        for month in months() where period.covers(monthKey: month.key, today: todayMonth) {
-            if let bucket = read(month.key) { merger.add(bucket) }
+        for month in months() where period.covers(monthKey: month.key, today: today, calendar: calendar) {
+            if let bucket = read(month.key) {
+                merger.add(bucket, allowedDays: period.allowedDays(in: month.key, today: today, calendar: calendar))
+            }
         }
         let summary = merger.toSummary(period: period, label: period.label(today: today, calendar: calendar), facts: facts)
         let currentVersion = lock.withLock { version }

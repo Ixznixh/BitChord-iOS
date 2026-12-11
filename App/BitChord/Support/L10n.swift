@@ -1100,6 +1100,28 @@ enum L10n {
     static var notEnoughListening: String { tr("not_enough_listening") }
     /// Play a few more songs this month to unlock your Replay.
     static var notEnoughThisMonth: String { tr("not_enough_this_month") }
+    /// Play a few more songs this week to unlock your Replay.
+    static var notEnoughThisWeek: String { tr("not_enough_this_week") }
+    /// Back
+    static var onboardingBack: String { tr("onboarding_back") }
+    /// Bring your library, playlists and mixes with you, and start a Listen Together party with friends.
+    static var onboardingConnectBody: String { tr("onboarding_connect_body") }
+    /// Connect your YouTube account
+    static var onboardingConnectTitle: String { tr("onboarding_connect_title") }
+    /// Friends see this when you Listen Together. You can change it later in Settings.
+    static var onboardingNameFooter: String { tr("onboarding_name_footer") }
+    /// Your name
+    static var onboardingNameHint: String { tr("onboarding_name_hint") }
+    /// What should we call you?
+    static var onboardingNamePrompt: String { tr("onboarding_name_prompt") }
+    /// Next
+    static var onboardingNext: String { tr("onboarding_next") }
+    /// Sign in with Google
+    static var onboardingSignInGoogle: String { tr("onboarding_sign_in_google") }
+    /// Skip sign in
+    static var onboardingSkipSignIn: String { tr("onboarding_skip_sign_in") }
+    /// Millions of songs, stream on BitChord
+    static var onboardingTitle: String { tr("onboarding_title") }
     /// Not signed in
     static var notSignedIn: String { tr("not_signed_in") }
     /// Not yet
@@ -1334,6 +1356,14 @@ enum L10n {
     static var repeatOne: String { tr("repeat_one") }
     /// Replay
     static var replay: String { tr("replay") }
+    /// This week,
+    static var replayArtistStartWeek: String { tr("replay_artist_start_week") }
+    ///  filled your week.
+    static var replaySongsEndWeek: String { tr("replay_songs_end_week") }
+    /// week
+    static var replaySummaryEndWeek: String { tr("replay_summary_end_week") }
+    /// This week
+    static var replayThisWeek: String { tr("replay_this_week") }
     ///  across 
     static var replayAcross: String { tr("replay_across") }
     ///  held your attention.
@@ -1658,6 +1688,34 @@ enum L10n {
     static var songWillPlayNext: String { tr("song_will_play_next") }
     /// Songs
     static var songs: String { tr("songs") }
+    /// Import
+    static var spotifyImportButton: String { tr("spotify_import_button") }
+    /// Paste a public playlist link. Songs are matched on YouTube Music.
+    static var spotifyImportDescription: String { tr("spotify_import_description") }
+    /// Paste a public playlist link. Songs are matched on YouTube Music and saved on this device.
+    static var spotifyImportDescriptionLocal: String { tr("spotify_import_description_local") }
+    /// Imported '%1$@'
+    static func spotifyImportDone(_ a1: String) -> String { String(format: tr("spotify_import_done"), locale: LanguageBundle.locale, a1) }
+    /// No songs in this playlist
+    static var spotifyImportEmptyPlaylist: String { tr("spotify_import_empty_playlist") }
+    /// Couldn't import the playlist: %1$@
+    static func spotifyImportFailed(_ a1: String) -> String { String(format: tr("spotify_import_failed"), locale: LanguageBundle.locale, a1) }
+    /// Reading the Spotify playlist…
+    static var spotifyImportFetching: String { tr("spotify_import_fetching") }
+    /// open.spotify.com/playlist/…
+    static var spotifyImportHint: String { tr("spotify_import_hint") }
+    /// That isn't a Spotify playlist link.
+    static var spotifyImportInvalid: String { tr("spotify_import_invalid") }
+    /// Couldn't create it on YouTube Music, so '%1$@' was saved on this device instead.
+    static func spotifyImportLocalFallback(_ a1: String) -> String { String(format: tr("spotify_import_local_fallback"), locale: LanguageBundle.locale, a1) }
+    /// Matching songs %1$d of %2$d
+    static func spotifyImportMatching(_ a1: Int, _ a2: Int) -> String { String(format: tr("spotify_import_matching"), locale: LanguageBundle.locale, a1, a2) }
+    /// None of those songs were found on YouTube Music.
+    static var spotifyImportNone: String { tr("spotify_import_none") }
+    /// Import Spotify playlist
+    static var spotifyImportTitle: String { tr("spotify_import_title") }
+    /// %1$d songs weren't found on YouTube Music
+    static func spotifyImportUnmatched(_ a1: Int) -> String { String(format: tr("spotify_import_unmatched"), locale: LanguageBundle.locale, a1) }
     /// Date added (newest first)
     static var sortDateAdded: String { tr("sort_date_added") }
     /// Date added (oldest first)

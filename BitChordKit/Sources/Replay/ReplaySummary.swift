@@ -134,7 +134,7 @@ struct ReplayBucketMerger {
     var days: [String: Int64] = [:]
     var earliest: String?
 
-    mutating func add(_ bucket: ReplayStoredBucket) {
+    mutating func add(_ bucket: ReplayStoredBucket, allowedDays: Set<Int>? = nil) {
         for entry in bucket.tracks {
             if var existing = tracks[entry.id] {
                 existing.absorb(entry)
@@ -169,7 +169,7 @@ struct ReplayBucketMerger {
         for hour in 0..<24 {
             hours[hour] += hour < bucket.hours.count ? bucket.hours[hour] : 0
         }
-        for (day, ms) in bucket.days {
+        for (day, ms) in bucket.days where allowedDays?.contains(day) ?? true {
             let date = String(format: "%@-%02d", bucket.month, day)
             days[date, default: 0] += ms
         }

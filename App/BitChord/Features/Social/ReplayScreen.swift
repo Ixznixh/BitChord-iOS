@@ -466,7 +466,7 @@ private struct ReplayEmptyState: View {
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(ink)
                 .padding(.top, 16)
-            Text(period == .thisMonth ? L10n.notEnoughThisMonth : L10n.replayEmptyDescription)
+            Text(period == .thisWeek ? L10n.notEnoughThisWeek : (period == .thisMonth ? L10n.notEnoughThisMonth : L10n.replayEmptyDescription))
                 .font(.subheadline)
                 .foregroundStyle(ink.opacity(0.6))
                 .padding(.top, 8)

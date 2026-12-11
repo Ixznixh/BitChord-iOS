@@ -9,13 +9,15 @@ import Foundation
 /// answered from monthly totals, which would make it a lie for the first thirty days of every
 /// month.
 public enum ReplayPeriod: String, Codable, Hashable, Sendable, CaseIterable {
+    case thisWeek = "THIS_WEEK"
     case thisMonth = "THIS_MONTH"
     case thisYear = "THIS_YEAR"
     case allTime = "ALL_TIME"
 
-    /// The chip titles, in English. The app localizes them (Android: `this_month` etc.).
+    /// The chip titles, in English. The app localizes them (Android: `replay_this_week` etc.).
     public var chipTitle: String {
         switch self {
+        case .thisWeek: return "This week"
         case .thisMonth: return "This month"
         case .thisYear: return "This year"
         case .allTime: return "All time"
@@ -26,18 +28,47 @@ public enum ReplayPeriod: String, Codable, Hashable, Sendable, CaseIterable {
     public func covers(monthKey: String, today: ReplayMonth) -> Bool {
         guard let month = ReplayMonth(key: monthKey) else { return false }
         switch self {
+        case .thisWeek: return month == today || month == today.advanced(by: -1)
         case .thisMonth: return month == today
         case .thisYear: return month.year == today.year
         case .allTime: return true
         }
     }
 
-    /// The heading for the period on `today`: "August 2026", "2026", or "All time".
-    ///
-    /// The month name comes from `locale` and its first letter is uppercased, matching Android's
-    /// `localizedLabel`, which title-cases because some locales spell month names lowercase.
+    /// Whether the month `key` (`"YYYY-MM"`) overlaps this period on `today`.
+    public func covers(monthKey: String, today: Date, calendar: Calendar = .current) -> Bool {
+        guard self == .thisWeek else { return covers(monthKey: monthKey, today: ReplayMonth(today, calendar: calendar)) }
+        return allowedDays(in: monthKey, today: today, calendar: calendar)?.isEmpty == false
+    }
+
+    /// Valid day-of-month numbers in `monthKey` when filtering `.thisWeek` (Monday through `today`),
+    /// or nil for periods that take whole months.
+    public func allowedDays(in monthKey: String, today: Date, calendar: Calendar = .current) -> Set<Int>? {
+        guard self == .thisWeek, let month = ReplayMonth(key: monthKey) else { return nil }
+        var mondayCal = calendar
+        mondayCal.firstWeekday = 2 // Monday
+        let todayStart = mondayCal.startOfDay(for: today)
+        let weekday = mondayCal.component(.weekday, from: todayStart)
+        let daysFromMonday = (weekday - 2 + 7) % 7
+        guard let weekStart = mondayCal.date(byAdding: .day, value: -daysFromMonday, to: todayStart) else { return nil }
+        var days = Set<Int>()
+        var cursor = weekStart
+        while cursor <= todayStart {
+            if mondayCal.component(.year, from: cursor) == month.year,
+               mondayCal.component(.month, from: cursor) == month.month {
+                days.insert(mondayCal.component(.day, from: cursor))
+            }
+            guard let next = mondayCal.date(byAdding: .day, value: 1, to: cursor) else { break }
+            cursor = next
+        }
+        return days
+    }
+
+    /// The heading for the period on `today`: "This week", "August 2026", "2026", or "All time".
     public func label(today: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
         switch self {
+        case .thisWeek:
+            return "This week"
         case .thisMonth:
             let formatter = DateFormatter()
             formatter.calendar = calendar
