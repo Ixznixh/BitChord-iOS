@@ -50,6 +50,10 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(L10n.replayPlayCount(1_234, formatted: "1,234"), "1,234 plays")
         LanguageBundle.override = "de"
         XCTAssertEqual(L10n.replayPlayCount(2, formatted: "2"), "2 Wiedergaben")
+        LanguageBundle.override = "ko"
+        XCTAssertEqual(L10n.replayPlayCount(1_234, formatted: "1,234"), "1,234회 재생")
+        LanguageBundle.override = "zh-Hant"
+        XCTAssertEqual(L10n.replayPlayCount(1_234, formatted: "1,234"), "1,234 次播放")
     }
 
     func testEveryShippedLanguageHasALocalizationBundle() {

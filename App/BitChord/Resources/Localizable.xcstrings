@@ -2174,12 +2174,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "재생목록 %1$lld개에 추가했습니다"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -2340,12 +2334,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "재생목록 %1$lld개에 추가했습니다"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -2965,12 +2953,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "앨범 %1$lld개"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -3496,12 +3478,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld곡 모두 다운로드 완료"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -5754,12 +5730,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "아티스트 %1$lld명"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -21639,12 +21609,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld개 완료"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -21950,12 +21914,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld개 실패"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -23052,12 +23010,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld개 대기 중"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -24154,12 +24106,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld곡 다운로드 중"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -24572,12 +24518,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "다운로드 · %1$lld개 실패"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -35120,12 +35060,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld시간"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -52069,12 +52003,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld개월 동안 감상"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -52832,12 +52760,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "로그 복사함 · %1$lld줄"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -58240,12 +58162,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld분"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -75602,18 +75518,22 @@
           }
         },
         "ko" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "아티스트 %1$@명"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "아티스트 %1$@명"
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@count@"
+          },
+          "substitutions" : {
+            "count" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "아티스트 %1$@명"
+                    }
+                  }
                 }
               }
             }
@@ -75768,12 +75688,22 @@
           }
         },
         "zh-Hant" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$@ 位藝人"
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@count@"
+          },
+          "substitutions" : {
+            "count" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%1$@ 位藝人"
+                    }
+                  }
                 }
               }
             }
@@ -77270,7 +77200,23 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@시간"
+            "value" : "%#@count@"
+          },
+          "substitutions" : {
+            "count" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%1$@시간"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "pl" : {
@@ -77472,7 +77418,23 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ 小時"
+            "value" : "%#@count@"
+          },
+          "substitutions" : {
+            "count" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%1$@ 小時"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -78175,7 +78137,23 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@"
+            "value" : "%#@count@"
+          },
+          "substitutions" : {
+            "count" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%1$@"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "pl" : {
@@ -78377,7 +78355,23 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@"
+            "value" : "%#@count@"
+          },
+          "substitutions" : {
+            "count" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%1$@"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -78707,18 +78701,22 @@
           }
         },
         "ko" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$@회 재생"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$@회 재생"
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@count@"
+          },
+          "substitutions" : {
+            "count" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%1$@회 재생"
+                    }
+                  }
                 }
               }
             }
@@ -78873,12 +78871,22 @@
           }
         },
         "zh-Hant" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$@ 次播放"
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@count@"
+          },
+          "substitutions" : {
+            "count" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%1$@ 次播放"
+                    }
+                  }
                 }
               }
             }
@@ -79437,18 +79445,22 @@
           }
         },
         "ko" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$@곡"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$@곡"
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@count@"
+          },
+          "substitutions" : {
+            "count" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%1$@곡"
+                    }
+                  }
                 }
               }
             }
@@ -79603,12 +79615,22 @@
           }
         },
         "zh-Hant" : {
-          "variations" : {
-            "plural" : {
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$@ 首歌曲"
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@count@"
+          },
+          "substitutions" : {
+            "count" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%1$@ 首歌曲"
+                    }
+                  }
                 }
               }
             }
@@ -94427,12 +94449,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld곡"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -95297,12 +95313,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld곡을 대기열에 추가했습니다"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -95608,12 +95618,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld곡이 다음에 재생됩니다"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -105738,12 +105742,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "트랙 %1$lld개"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
@@ -109421,12 +109419,6 @@
         "ko" : {
           "variations" : {
             "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld곡 업로드 중"
-                }
-              },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",

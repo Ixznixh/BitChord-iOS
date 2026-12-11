@@ -48,6 +48,14 @@ jobs:
           xcbeautify --version
           sysctl -n hw.ncpu
 
+      - name: Validate string catalogs
+        run: |
+          if xcrun --find xcstringstool >/dev/null 2>&1; then
+            TMP_STRINGS=$(mktemp -d)
+            xcrun xcstringstool compile App/BitChord/Resources/Localizable.xcstrings --output-directory "$TMP_STRINGS"
+            rm -rf "$TMP_STRINGS"
+          fi
+
       - name: Cache Swift package checkouts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
