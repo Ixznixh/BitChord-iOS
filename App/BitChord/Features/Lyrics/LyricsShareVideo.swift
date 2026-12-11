@@ -67,7 +67,7 @@ enum LyricsShareVideo {
         }
 
         input.markAsFinished()
-        await withCheckedContinuation { continuation in
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             writer.finishWriting { continuation.resume() }
         }
         if let error = writer.error { throw error }

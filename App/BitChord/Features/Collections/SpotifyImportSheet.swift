@@ -13,7 +13,7 @@ struct SpotifyImportSheet: View {
     @State private var isWorking = false
     @State private var unmatchedCount = 0
 
-    private var service: CollectionsService { CollectionsService(model: model) }
+    private var service: CollectionsService { CollectionsStore.shared(for: model).service }
 
     var body: some View {
         NavigationStack {
@@ -76,7 +76,7 @@ struct SpotifyImportSheet: View {
             for (index, track) in playlist.tracks.enumerated() {
                 statusMessage = L10n.spotifyImportMatching(index + 1, playlist.tracks.count)
                 if let results = try? await model.repository.search(query: track.searchQuery, filter: .songs),
-                   let videoId = results.first?.videoId {
+                   let videoId = results.compactMap(\.song).first?.videoId {
                     matchedIds.append(videoId)
                 } else {
                     missed += 1
