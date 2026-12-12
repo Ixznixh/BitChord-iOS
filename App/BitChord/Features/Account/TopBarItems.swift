@@ -54,9 +54,28 @@ struct TopBarPlacement: Equatable {
 }
 
 extension View {
-    /// Adds the shared trailing top-bar items for a page at `placement`.
+    /// Adds the shared trailing top-bar items and native progressive scroll-edge header blur
+    /// for a page at `placement`.
     func appTopBar(_ placement: TopBarPlacement) -> some View {
         modifier(AppTopBarItems(placement: placement))
+    }
+
+    /// Applies Apple Music-style native iOS 26 soft progressive top scroll-edge blur when supported,
+    /// respecting Reduce Transparency accessibility settings.
+    func nativeProgressiveHeaderBlur() -> some View {
+        modifier(ProgressiveHeaderBlurModifier())
+    }
+}
+
+private struct ProgressiveHeaderBlurModifier: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectStyle(reduceTransparency ? .hard : .soft, for: .top)
+        } else {
+            content
+        }
     }
 }
 
@@ -65,7 +84,9 @@ private struct AppTopBarItems: ViewModifier {
     @Environment(AppRouter.self) private var router
 
     func body(content: Content) -> some View {
-        content.toolbar {
+        content
+            .nativeProgressiveHeaderBlur()
+            .toolbar {
             if placement.showsItems {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if placement.showsHistory {

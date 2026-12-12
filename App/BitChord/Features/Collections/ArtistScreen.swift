@@ -47,7 +47,7 @@ struct ArtistScreen: View {
         }
         .navigationTitle(scrolled ? page.title : "")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(scrolled ? .visible : .hidden, for: .navigationBar)
+        .toolbarBackground(artistBarVisibility, for: .navigationBar)
         .task {
             guard !opened else { return }
             opened = true
@@ -55,6 +55,12 @@ struct ArtistScreen: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.artist")
+    }
+
+    private var artistBarVisibility: Visibility {
+        guard scrolled else { return .hidden }
+        if #available(iOS 26.0, *) { return .automatic }
+        return .visible
     }
 
     @ViewBuilder
