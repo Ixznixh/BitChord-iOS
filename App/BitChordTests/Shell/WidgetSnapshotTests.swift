@@ -101,7 +101,7 @@ final class WidgetSnapshotTests: XCTestCase {
         await waitUntil("playing") { harness.engine.isPlaying }
         await waitUntil("snapshot saved") { NowPlayingSnapshot.load(from: defaults)?.videoId == song.videoId }
 
-        harness.player.clear()
+        _ = harness.queue.removeFromQueue(at: 0)
         observer.playbackDidStop()
 
         let preserved = try XCTUnwrap(NowPlayingSnapshot.load(from: defaults))
