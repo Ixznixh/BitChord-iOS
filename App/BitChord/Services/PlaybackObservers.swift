@@ -505,6 +505,110 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
         if changedVisibly { reload() }
     }
 
+    /// Seeds the widget from genuine `ReplayListeningStats` track history when the shared widget
+    /// snapshot is still empty (e.g. upgrading from an earlier build) or when filling recent tiles.
+    func seedFromHistory(_ entries: [ReplayTrackEntry]) {
+        var latestById: [String: ReplayTrackEntry] = [:]
+        for entry in entries where !entry.id.isEmpty && !entry.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if let existing = latestById[entry.id] {
+                if entry.last > existing.last { latestById[entry.id] = entry }
+            } else {
+                latestById[entry.id] = entry
+            }
+        }
+        let sorted = latestById.values.sorted { $0.last > $1.last }
+        guard !sorted.isEmpty else { return }
+
+        var merged = recentItems
+        var seenIds = Set(merged.map(\.id))
+        for entry in sorted {
+            if merged.count >= 4 { break }
+            guard seenIds.insert(entry.id).inserted else { continue }
+            merged.append(WidgetRecentItem(
+                id: entry.id,
+                title: entry.title,
+                subtitle: entry.artist.isEmpty ? nil : entry.artist,
+                artworkURL: entry.art,
+                artworkFileName: nil,
+                deepLinkURL: "bitchord://play?v=\(entry.id)"
+            ))
+        }
+        recentItems = Array(merged.prefix(4))
+
+        if player?.currentSong == nil, (lastWritten ?? NowPlayingSnapshot.load(from: defaults)) == nil, let top = sorted.first {
+            let timestamp = top.last > 0 ? Date(timeIntervalSince1970: Double(top.last) / 1_000.0) : Date()
+            var seeded = NowPlayingSnapshot(
+                videoId: top.id,
+                title: top.title,
+                artist: top.artist,
+                albumName: top.album,
+                artworkURL: top.art,
+                artworkFileName: nil,
+                isPlaying: false,
+                isLiked: false,
+                shuffleEnabled: player?.shuffleEnabled ?? false,
+                repeatMode: "OFF",
+                hasNext: false,
+                hasPrevious: false,
+                positionMs: 0,
+                durationMs: 0,
+                updatedAt: timestamp,
+                backgroundColors: nil,
+                recentItems: recentItems
+            )
+            seeded.save(to: defaults)
+            lastWritten = seeded
+            saveArtwork(top.art, videoId: top.id)
+            prefetchRecentArtwork()
+            reload()
+        } else if var current = lastWritten, current.recentItems != recentItems {
+            current.recentItems = recentItems
+            current.save(to: defaults)
+            lastWritten = current
+            prefetchRecentArtwork()
+            reload()
+        } else {
+            prefetchRecentArtwork()
+        }
+    }
+
+    private func prefetchRecentArtwork() {
+        guard let container = NowPlayingSnapshot.containerURL else { return }
+        let itemsToFetch = recentItems.prefix(4).filter { item in
+            guard item.artworkURL != nil else { return false }
+            if let existing = item.artworkFileName,
+               FileManager.default.fileExists(atPath: container.appending(path: existing).path) {
+                return false
+            }
+            return true
+        }
+        guard !itemsToFetch.isEmpty else { return }
+        Task { [weak self] in
+            var anyUpdated = false
+            for item in itemsToFetch {
+                guard let raw = item.artworkURL, let url = URL(string: raw),
+                      let image = await ArtworkImageCache.shared.image(for: url),
+                      let data = image.jpegData(compressionQuality: 0.85) else { continue }
+                let fileName = "recent_art_\(item.id).jpg"
+                let dest = container.appending(path: fileName)
+                guard (try? data.write(to: dest, options: .atomic)) != nil else { continue }
+                await MainActor.run {
+                    guard let self,
+                          let idx = self.recentItems.firstIndex(where: { $0.id == item.id }) else { return }
+                    self.recentItems[idx].artworkFileName = fileName
+                    anyUpdated = true
+                }
+            }
+            await MainActor.run {
+                guard let self, anyUpdated, var snapshot = self.lastWritten else { return }
+                snapshot.recentItems = self.recentItems
+                snapshot.save(to: self.defaults)
+                self.lastWritten = snapshot
+                self.reload()
+            }
+        }
+    }
+
     private func reload() {
         guard reloadsWidgets else { return }
         WidgetCenter.shared.reloadAllTimelines()

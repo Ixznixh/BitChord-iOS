@@ -1,5 +1,6 @@
 import BitChordCore
 import PlaybackQueue
+import Replay
 import XCTest
 @testable import BitChord
 
@@ -172,5 +173,30 @@ final class WidgetSnapshotTests: XCTestCase {
         await waitUntil("restored song synced to widget") {
             NowPlayingSnapshot.load(from: defaults)?.videoId == song.videoId
         }
+    }
+
+    func testSeedsWidgetAndFourRecentsFromReplayHistoryWhenSnapshotIsMissing() throws {
+        let suite = "bitchord.shell.widget.history.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let harness = PlayerHarness(test: self)
+        let observer = WidgetSnapshotObserver(player: harness.player, defaults: defaults, reloadsWidgets: false)
+
+        let entries = [
+            ReplayTrackEntry(id: "old1", title: "Older Song", artist: "Artist A", album: "Album A", art: "https://img/a.jpg", ms: 60_000, plays: 1, last: 1_000_000),
+            ReplayTrackEntry(id: "mid2", title: "Middle Song", artist: "Artist B", art: "https://img/b.jpg", ms: 60_000, plays: 1, last: 2_000_000),
+            ReplayTrackEntry(id: "cur3", title: "Latest Song", artist: "Artist C", art: "https://img/c.jpg", ms: 90_000, plays: 2, last: 5_000_000),
+            ReplayTrackEntry(id: "rec4", title: "Fourth Song", artist: "Artist D", art: "https://img/d.jpg", ms: 40_000, plays: 1, last: 1_500_000),
+            ReplayTrackEntry(id: "dup3", title: "", artist: "Empty", last: 9_000_000),
+        ]
+        observer.seedFromHistory(entries)
+
+        let seeded = try XCTUnwrap(NowPlayingSnapshot.load(from: defaults))
+        XCTAssertEqual(seeded.videoId, "cur3")
+        XCTAssertEqual(seeded.title, "Latest Song")
+        XCTAssertEqual(seeded.artist, "Artist C")
+        XCTAssertFalse(seeded.isPlaying)
+        XCTAssertEqual(seeded.recentItems?.map(\.id), ["cur3", "mid2", "rec4", "old1"])
+        XCTAssertEqual(seeded.recentItems?.first?.deepLinkURL, "bitchord://play?v=cur3")
     }
 }

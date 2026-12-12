@@ -485,6 +485,7 @@ final class AppModel {
             artworkWarmer.schedule(PlayerArtworkWarmer.neighbours(in: player.queueState))
         })
 
+        let widgetObserver = WidgetSnapshotObserver(player: player)
         let observers: [PlaybackEventObserver] = [
             ScrobblingObserver(settings: settings),
             DiscordPresenceObserver(
@@ -500,7 +501,7 @@ final class AppModel {
             ),
             ReplayObserver(recorder: replayRecorder, enrichment: replayEnrichment),
             YouTubeHistoryObserver(tracker: historyTracker),
-            WidgetSnapshotObserver(player: player),
+            widgetObserver,
             OfflineBackupObserver(backup: offlineBackup, upcoming: { [weak self] in
                 Array((self?.player.queue.state.upcoming ?? []).prefix(AudioStreamCache.queueDepth))
             }),
@@ -511,6 +512,7 @@ final class AppModel {
         if launch.restoresQueue {
             player.restore()
         }
+        widgetObserver.seedFromHistory(replayStats.exportAll().flatMap(\.tracks))
         Task { [weak self] in
             guard let self else { return }
             await self.accounts.restore()
