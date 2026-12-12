@@ -1,3 +1,4 @@
+import UIKit
 import WidgetKit
 
 /// One drawing of the widget: the last snapshot the app wrote, with its cover baked.
