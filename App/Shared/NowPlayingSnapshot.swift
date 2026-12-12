@@ -71,10 +71,10 @@ struct NowPlayingSnapshot: Codable, Hashable {
     static let snapshotFileName = "now_playing_snapshot.json"
     static let artworkFileName = "now_playing_artwork.jpg"
 
-    static var sharedDefaults: UserDefaults? { UserDefaults(suiteName: SharedConstants.appGroup) }
+    static var sharedDefaults: UserDefaults? { UserDefaults(suiteName: SharedConstants.effectiveAppGroup) }
 
     static var containerURL: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedConstants.appGroup)
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedConstants.effectiveAppGroup)
     }
 
     /// The snapshot last written, or nil (nothing played yet, or an unknown version).

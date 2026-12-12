@@ -121,4 +121,56 @@ final class WidgetSnapshotTests: XCTestCase {
         let lum = 0.2126 * colors.primaryRed + 0.7152 * colors.primaryGreen + 0.0722 * colors.primaryBlue
         XCTAssertLessThanOrEqual(lum, 0.36, "Extracted widget background must stay dark enough for white text")
     }
+
+    func testExtractsSideStoreAppGroupFromMobileProvisionBlob() {
+        let fakeCMSHeader = Data([0x30, 0x82, 0x01, 0x00, 0x06, 0x09])
+        let plist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>Entitlements</key>
+            <dict>
+                <key>com.apple.security.application-groups</key>
+                <array>
+                    <string>group.com.music.bitchord.TEAM123456</string>
+                </array>
+            </dict>
+        </dict>
+        </plist>
+        """.data(using: .utf8)!
+        let fakeCMSTrailer = Data([0x00, 0x01, 0x02, 0x03])
+        var blob = fakeCMSHeader
+        blob.append(plist)
+        blob.append(fakeCMSTrailer)
+
+        XCTAssertEqual(
+            SharedConstants.appGroups(inProvisioningProfileData: blob),
+            ["group.com.music.bitchord.TEAM123456"]
+        )
+        XCTAssertEqual(
+            SharedConstants.stripExtensionSuffix(from: "com.music.bitchord.TEAM123456.widget"),
+            "com.music.bitchord.TEAM123456"
+        )
+        XCTAssertEqual(
+            SharedConstants.stripExtensionSuffix(from: "com.music.bitchord.TEAM123456.share"),
+            "com.music.bitchord.TEAM123456"
+        )
+    }
+
+    func testObserverPublishesWhenRestoredQueueSetsCurrentSong() async throws {
+        let suite = "bitchord.shell.widget.restore.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let harness = PlayerHarness(test: self)
+        let observer = WidgetSnapshotObserver(player: harness.player, defaults: defaults, reloadsWidgets: false)
+        harness.player.addObserver(observer)
+        let song = try harness.song("rrrrrrrrrr1")
+
+        // Load queue without playing (simulating restored session)
+        harness.queue.replaceItems(in: 0..<0, with: [song])
+        await waitUntil("restored song synced to widget") {
+            NowPlayingSnapshot.load(from: defaults)?.videoId == song.videoId
+        }
+    }
 }

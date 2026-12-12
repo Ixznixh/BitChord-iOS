@@ -56,7 +56,7 @@ struct WidgetBrandLogo: View {
     var size: CGFloat = 22
 
     var body: some View {
-        Image("BitChordAppIcon")
+        let icon = Image("BitChordAppIcon")
             .resizable()
             .scaledToFill()
             .frame(width: size, height: size)
@@ -66,6 +66,12 @@ struct WidgetBrandLogo: View {
                     .strokeBorder(.white.opacity(0.16), lineWidth: 0.5)
             )
             .accessibilityHidden(true)
+
+        if #available(iOS 18.0, *) {
+            icon.widgetAccentedRenderingMode(.fullColor)
+        } else {
+            icon
+        }
     }
 }
 
@@ -77,13 +83,17 @@ struct WidgetCircularPlayButton: View {
     var size: CGFloat = 38
     var accent: Color = .black
 
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
     var body: some View {
+        let isAccented = renderingMode == .accented
         let circle = ZStack {
             Circle()
-                .fill(isLive ? Color.white : Color.white.opacity(0.35))
+                .fill(isAccented ? Color.white.opacity(isLive ? 0.24 : 0.12) : (isLive ? Color.white : Color.white.opacity(0.35)))
             Image(systemName: symbol)
                 .font(.system(size: size * 0.44, weight: .bold))
-                .foregroundStyle(accent)
+                .foregroundStyle(isAccented ? .white : accent)
+                .opacity(isAccented && !isLive ? 0.45 : 1)
                 .offset(x: symbol == "play.fill" ? 1 : 0)
         }
         .frame(width: size, height: size)
@@ -106,20 +116,36 @@ struct WidgetArtTile: View {
     var image: UIImage?
     var cornerRadius: CGFloat = 8
 
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         Group {
             if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
+                if #available(iOS 18.0, *) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .widgetAccentedRenderingMode(.fullColor)
+                } else {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                }
+            } else if renderingMode == .accented {
+                ZStack {
+                    Color.white.opacity(0.14)
+                    Image(systemName: "music.note")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
             } else {
                 WidgetPlaceholderArt()
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .clipShape(shape)
         .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(.white.opacity(0.1), lineWidth: 0.5)
+            shape.strokeBorder(.white.opacity(0.12), lineWidth: 0.5)
         )
     }
 }

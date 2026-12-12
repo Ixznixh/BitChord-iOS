@@ -61,5 +61,19 @@ final class HeaderBlurTests: XCTestCase {
         let smallEmpty = UIHostingController(rootView: CompactWidgetView(snapshot: nil, art: nil, canvas: .inline))
         smallEmpty.loadViewIfNeeded()
         XCTAssertNotNil(smallEmpty.view)
+
+        let accentedSmall = UIHostingController(
+            rootView: CompactWidgetView(snapshot: snapshot, art: nil, canvas: .inline)
+                .environment(\.widgetRenderingMode, .accented)
+        )
+        accentedSmall.loadViewIfNeeded()
+        XCTAssertNotNil(accentedSmall.view)
+
+        let accentedMedium = UIHostingController(
+            rootView: WideWidgetView(snapshot: snapshot, art: nil, recentArt: [:], canvas: .inline)
+                .environment(\.widgetRenderingMode, .accented)
+        )
+        accentedMedium.loadViewIfNeeded()
+        XCTAssertNotNil(accentedMedium.view)
     }
 }

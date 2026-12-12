@@ -434,6 +434,7 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
 
     /// The parts of the queue the widget draws besides the song.
     private struct QueueShape: Equatable {
+        var videoId: String?
         var shuffle = false
         var repeatMode = ""
         var hasNext = false
@@ -442,6 +443,7 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
         @MainActor
         init(_ player: PlayerController?) {
             guard let player else { return }
+            videoId = player.currentSong?.videoId
             shuffle = player.shuffleEnabled
             repeatMode = "\(player.repeatMode)"
             hasNext = player.hasNext
