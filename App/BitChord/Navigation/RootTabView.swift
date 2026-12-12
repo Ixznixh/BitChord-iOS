@@ -20,13 +20,7 @@ struct RootTabView: View {
 
     var body: some View {
         @Bindable var router = router
-        TabView(selection: tabSelection) {
-            ForEach(AppTab.allCases) { tab in
-                TabStack(tab: tab)
-                    .tabItem { Label(tab.title, systemImage: tab.symbol) }
-                    .tag(tab)
-            }
-        }
+        tabShell
         .sheet(item: $router.sheet) { sheet in
             presented(SheetDestination(sheet: sheet))
         }
@@ -71,6 +65,38 @@ struct RootTabView: View {
         .task { openAccountDebugTarget() }
         .dockProbe()
         #endif
+    }
+
+    @ViewBuilder
+    private var tabShell: some View {
+        if #available(iOS 26.0, *) {
+            TabView(selection: tabSelection) {
+                Tab(AppTab.home.title, systemImage: AppTab.home.symbol, value: AppTab.home) {
+                    TabStack(tab: .home, hostsBottomAccessory: false)
+                }
+                Tab(AppTab.explore.title, systemImage: AppTab.explore.symbol, value: AppTab.explore) {
+                    TabStack(tab: .explore, hostsBottomAccessory: false)
+                }
+                Tab(AppTab.library.title, systemImage: AppTab.library.symbol, value: AppTab.library) {
+                    TabStack(tab: .library, hostsBottomAccessory: false)
+                }
+                Tab(AppTab.search.title, systemImage: AppTab.search.symbol, value: AppTab.search, role: .search) {
+                    TabStack(tab: .search, hostsBottomAccessory: false)
+                }
+            }
+            .tabBarMinimizeBehavior(.onScrollDown)
+            .tabViewBottomAccessory(isEnabled: player.currentSong != nil) {
+                LiquidGlassMiniPlayerAccessory(tab: router.selectedTab)
+            }
+        } else {
+            TabView(selection: tabSelection) {
+                ForEach(AppTab.allCases) { tab in
+                    TabStack(tab: tab, hostsBottomAccessory: true)
+                        .tabItem { Label(tab.title, systemImage: tab.symbol) }
+                        .tag(tab)
+                }
+            }
+        }
     }
 
     /// A sheet or cover hung from the TabView, given the environment this view reads. On a Mac
@@ -128,6 +154,7 @@ struct RootTabView: View {
 /// player and the queue notice inset above the tab bar so every page scrolls clear of them.
 struct TabStack: View {
     let tab: AppTab
+    var hostsBottomAccessory = true
     @Environment(AppRouter.self) private var router
 
     var body: some View {
@@ -140,7 +167,7 @@ struct TabStack: View {
                 }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            BottomAccessory(tab: tab)
+            BottomAccessory(tab: tab, includesMiniPlayer: hostsBottomAccessory)
         }
     }
 
@@ -159,12 +186,30 @@ struct TabStack: View {
     }
 }
 
-/// The queue notice and the mini player, stacked above the tab bar.
+/// Native iOS 26 Liquid Glass bottom accessory hosting the persistent `MiniPlayer` across
+/// expanded (full-width above the tab bar) and inline (compact pill between collapsed tab and Search).
+@available(iOS 26.0, *)
+private struct LiquidGlassMiniPlayerAccessory: View {
+    let tab: AppTab
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+
+    var body: some View {
+        MiniPlayer(
+            tab: tab,
+            usesSystemGlassAccessory: true,
+            isCompact: placement == .inline
+        )
+    }
+}
+
+/// The queue notice and (on iOS < 26) the mini player, stacked above the tab bar.
 private struct BottomAccessory: View {
     let tab: AppTab
+    var includesMiniPlayer = true
     @Environment(PlayerController.self) private var player
 
     var body: some View {
+        let showsMiniPlayer = includesMiniPlayer && player.currentSong != nil
         VStack(spacing: 8) {
             if let notice = player.notice {
                 QueueNoticeView(notice: notice)
@@ -175,12 +220,12 @@ private struct BottomAccessory: View {
                         withAnimation(.easeOut(duration: 0.25)) { player.notice = nil }
                     }
             }
-            if player.currentSong != nil {
+            if showsMiniPlayer {
                 MiniPlayer(tab: tab)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .padding(.bottom, player.currentSong == nil && player.notice == nil ? 0 : 8)
+        .padding(.bottom, !showsMiniPlayer && player.notice == nil ? 0 : 8)
         .animation(.spring(duration: 0.3), value: player.notice?.id)
         .animation(.spring(duration: 0.3), value: player.currentSong == nil)
     }
@@ -214,6 +259,8 @@ struct RouteDestination: View {
             SourcesScreen()
         case .account:
             AccountScreen()
+        case .spotify:
+            SpotifyLibraryScreen()
         case .discord:
             DiscordScreen()
         case .listenTogether:
