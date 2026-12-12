@@ -195,11 +195,12 @@ private struct FolderTile: View {
 }
 
 /// The dashed "New playlist" tile at the head of the playlist row (HomeScreen.kt's NewShelfCard).
-struct NewShelfCard: View {
+struct NewShelfCard<Icon: View>: View {
     let label: String
     let subtitle: String
     var width: CGFloat? = CollectionsMetrics.shelfCardWidth
     let action: () -> Void
+    @ViewBuilder var icon: () -> Icon
 
     var body: some View {
         Button {
@@ -211,9 +212,7 @@ struct NewShelfCard: View {
                     .fill(Color(.secondarySystemFill))
                     .aspectRatio(1, contentMode: .fit)
                     .overlay {
-                        Image(systemName: AppSymbol.plus)
-                            .font(.system(size: 30, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
+                        icon()
                     }
                 Text(label)
                     .font(CollectionsType.title)
@@ -230,6 +229,22 @@ struct NewShelfCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("library.newPlaylist")
+    }
+}
+
+struct NewShelfCardPlusIcon: View {
+    var body: some View {
+        Image(systemName: AppSymbol.plus)
+            .font(.system(size: 30, weight: .semibold))
+            .foregroundStyle(Color.accentColor)
+    }
+}
+
+extension NewShelfCard where Icon == NewShelfCardPlusIcon {
+    init(label: String, subtitle: String, width: CGFloat? = CollectionsMetrics.shelfCardWidth, action: @escaping () -> Void) {
+        self.init(label: label, subtitle: subtitle, width: width, action: action) {
+            NewShelfCardPlusIcon()
+        }
     }
 }
 

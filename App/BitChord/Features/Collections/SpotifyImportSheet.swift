@@ -6,12 +6,14 @@ import SwiftUI
 /// Sheet for importing a public Spotify playlist into YouTube Music (ports `SpotifyImportAlert.kt`).
 struct SpotifyImportSheet: View {
     @Environment(AppModel.self) private var model
+    @Environment(AppSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
 
     @State private var link = ""
     @State private var statusMessage: String?
     @State private var isWorking = false
     @State private var unmatchedCount = 0
+    @State private var showingConnectedLibrary = false
 
     private var service: CollectionsService { CollectionsStore.shared(for: model).service }
 
@@ -25,6 +27,24 @@ struct SpotifyImportSheet: View {
                         .keyboardType(.URL)
                 } footer: {
                     Text(L10n.spotifyImportDescription)
+                }
+
+                if !settings.spotifySpdcToken.isEmpty {
+                    Section {
+                        Button {
+                            showingConnectedLibrary = true
+                        } label: {
+                            HStack(spacing: 12) {
+                                SpotifyLogo(size: 22)
+                                Text(L10n.spotifyLibrarySubtitle)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
                 }
 
                 if let statusMessage {
@@ -56,6 +76,9 @@ struct SpotifyImportSheet: View {
                     }
                     .disabled(isWorking || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+            }
+            .navigationDestination(isPresented: $showingConnectedLibrary) {
+                SpotifyLibraryScreen()
             }
         }
     }

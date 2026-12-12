@@ -101,7 +101,10 @@ struct LibraryScreen: View {
             }
             NewShelfCard(label: L10n.spotifyImportTitle, subtitle: L10n.spotifyImportButton) {
                 showingSpotifyImport = true
+            } icon: {
+                SpotifyLogo(size: 40)
             }
+            .accessibilityIdentifier("library.importSpotifyCard")
         }, onShowAll: { showAll(shelf) })
     }
 

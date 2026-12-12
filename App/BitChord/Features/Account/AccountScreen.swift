@@ -55,6 +55,37 @@ struct AccountScreen: View {
                 }
             }
 
+            SettingsGroup(header: L10n.spotify, footer: L10n.spotifyConnectSubtitle) {
+                Button {
+                    router.open(.spotify)
+                } label: {
+                    HStack(spacing: 0) {
+                        SpotifyLogo(size: SettingsMetrics.iconSize)
+                        Spacer().frame(width: SettingsMetrics.iconGap)
+                        SettingsRowText(
+                            title: L10n.spotify,
+                            subtitle: settings.spotifySpdcToken.isEmpty ? L10n.tapToConnect : L10n.connected
+                        )
+                        Spacer(minLength: 12)
+                        SettingsChevron()
+                    }
+                    .frame(minHeight: 28)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(SettingsRowButtonStyle())
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("account.spotify")
+
+                if !settings.spotifySpdcToken.isEmpty {
+                    SettingsCenteredActionRow(label: L10n.disconnect) {
+                        Task {
+                            await SpotifySessionCleaner.clearWebSession()
+                            settings.spotifySpdcToken = ""
+                        }
+                    }
+                }
+            }
+
             SettingsGroup(header: L10n.richPresence, footer: L10n.richPresenceFooter) {
                 SettingsRow(symbol: AppSymbol.discord, title: L10n.discord,
                             subtitle: AccountScrobbling.discordSubtitle(settings)) {

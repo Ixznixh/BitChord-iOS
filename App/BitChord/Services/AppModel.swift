@@ -172,13 +172,21 @@ final class AppModel {
         )
     }()
 
+    /// Shared Spotify web-player token store for Canvas and connected Spotify playlists.
+    @ObservationIgnored private(set) lazy var spotifyTokenStore = CanvasSpotifyTokenStore(
+        session: BitChordHTTP.session,
+        cookie: { [settings] in await settings.spotifySpdcToken },
+        harvester: SpotifyTokenHarvester())
+
+    /// Authenticated Spotify library & playlist browser backed by `spotifyTokenStore`.
+    @ObservationIgnored private(set) lazy var spotifyLibrary = SpotifyLibrary(
+        auth: SpotifyTokenStoreAdapter(store: spotifyTokenStore),
+        session: BitChordHTTP.session)
+
     /// Animated cover art (Apple Music, Tidal, community, Spotify).
     @ObservationIgnored private(set) lazy var canvas = CanvasRepository(
         session: BitChordHTTP.session,
-        tokens: CanvasSpotifyTokenStore(
-            session: BitChordHTTP.session,
-            cookie: { [settings] in await settings.spotifySpdcToken },
-            harvester: SpotifyTokenHarvester()))
+        tokens: spotifyTokenStore)
 
     /// Listen Together: party membership and the socket. The sync coordinator starts once a party
     /// is joined (see ``partySync``).
@@ -699,5 +707,15 @@ extension LyricsPreferences {
             blurUnfocusedLines: settings.lyricsBlur,
             paxSenixAPIKey: settings.paxSenixApiKey
         )
+    }
+}
+
+private struct SpotifyTokenStoreAdapter: SpotifyLibraryAuth {
+    let store: CanvasSpotifyTokenStore
+
+    func tokens() async -> SpotifyLibraryTokens? {
+        guard let bearer = await store.accessToken(), !bearer.isEmpty else { return nil }
+        let clientToken = await store.clientToken()
+        return SpotifyLibraryTokens(bearer: bearer, clientToken: clientToken)
     }
 }

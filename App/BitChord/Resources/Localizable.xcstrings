@@ -120628,6 +120628,76 @@
           }
         }
       }
+    },
+    "spotify" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotify"
+          }
+        }
+      }
+    },
+    "spotify_connect_subtitle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to load your playlists. Playback uses YouTube Music."
+          }
+        }
+      }
+    },
+    "spotify_sign_in" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in with Spotify"
+          }
+        }
+      }
+    },
+    "spotify_use_spdc_token" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use sp_dc token"
+          }
+        }
+      }
+    },
+    "spotify_empty_playlists" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No playlists on this account"
+          }
+        }
+      }
+    },
+    "spotify_empty_tracks" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This playlist has no tracks"
+          }
+        }
+      }
+    },
+    "spotify_library_subtitle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Spotify playlists"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

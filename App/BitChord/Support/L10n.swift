@@ -1688,6 +1688,20 @@ enum L10n {
     static var songWillPlayNext: String { tr("song_will_play_next") }
     /// Songs
     static var songs: String { tr("songs") }
+    /// Spotify
+    static var spotify: String { tr("spotify") }
+    /// Sign in to load your playlists. Playback uses YouTube Music.
+    static var spotifyConnectSubtitle: String { tr("spotify_connect_subtitle") }
+    /// No playlists on this account
+    static var spotifyEmptyPlaylists: String { tr("spotify_empty_playlists") }
+    /// This playlist has no tracks
+    static var spotifyEmptyTracks: String { tr("spotify_empty_tracks") }
+    /// Your Spotify playlists
+    static var spotifyLibrarySubtitle: String { tr("spotify_library_subtitle") }
+    /// Sign in with Spotify
+    static var spotifySignIn: String { tr("spotify_sign_in") }
+    /// Use sp_dc token
+    static var spotifyUseSpdcToken: String { tr("spotify_use_spdc_token") }
     /// Import
     static var spotifyImportButton: String { tr("spotify_import_button") }
     /// Paste a public playlist link. Songs are matched on YouTube Music.
