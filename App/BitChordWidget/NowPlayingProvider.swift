@@ -6,13 +6,10 @@ struct NowPlayingEntry: TimelineEntry {
     /// Nil when nothing has played yet.
     var snapshot: NowPlayingSnapshot?
     var art: WidgetArt?
+    var recentArt: [String: UIImage] = [:]
 }
 
-/// Reads what the app published to the App Group (MediaWidgetSnapshot.load).
-///
-/// The widget never asks the player: it is on screen while the app isn't running, and the snapshot
-/// is what the app last said. The app reloads the timelines whenever what a widget shows changes
-/// (track, play/pause, like, shuffle), so a single entry that never expires is enough.
+/// Reads what the app published to the App Group (NowPlayingSnapshot.load).
 struct NowPlayingProvider: TimelineProvider {
     func placeholder(in context: Context) -> NowPlayingEntry {
         NowPlayingEntry(date: .now, snapshot: WidgetFace.previewSnapshot, art: nil)
@@ -28,11 +25,24 @@ struct NowPlayingProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<NowPlayingEntry>) -> Void) {
-        completion(Timeline(entries: [current()], policy: .never))
+        let entry = current()
+        let policy: TimelineReloadPolicy
+        if let snapshot = entry.snapshot, snapshot.isPlaying, snapshot.durationMs > snapshot.positionMs {
+            let remainingSec = max(5, Double(snapshot.durationMs - snapshot.positionMs) / 1_000.0)
+            policy = .after(Date().addingTimeInterval(min(remainingSec, 300)))
+        } else {
+            policy = .never
+        }
+        completion(Timeline(entries: [entry], policy: policy))
     }
 
     private func current() -> NowPlayingEntry {
         let snapshot = NowPlayingSnapshot.load()
-        return NowPlayingEntry(date: .now, snapshot: snapshot, art: WidgetArt.load(for: snapshot))
+        return NowPlayingEntry(
+            date: .now,
+            snapshot: snapshot,
+            art: WidgetArt.load(for: snapshot),
+            recentArt: WidgetArt.loadRecent(for: snapshot)
+        )
     }
 }

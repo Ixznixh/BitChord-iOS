@@ -384,18 +384,51 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     private let defaults: UserDefaults?
     private let reloadsWidgets: Bool
     private var lastArtworkURL: String?
+    private var lastColors: WidgetPaletteColors?
+    private var recentItems: [WidgetRecentItem] = []
     private(set) var lastWritten: NowPlayingSnapshot?
     private var queueShapeTracker: ChangeTracker?
+    private var backgroundObserver: NSObjectProtocol?
 
     init(player: PlayerController, defaults: UserDefaults? = NowPlayingSnapshot.sharedDefaults, reloadsWidgets: Bool = true) {
         self.player = player
         self.defaults = defaults
         self.reloadsWidgets = reloadsWidgets
+        if let existing = NowPlayingSnapshot.load(from: defaults) {
+            lastWritten = existing
+            lastArtworkURL = existing.artworkURL
+            lastColors = existing.backgroundColors
+            recentItems = existing.recentItems ?? []
+        }
         // Shuffle, repeat and the ends of the queue change the widget's face (the 4x1's Shuffle,
         // which buttons are dimmed) but aren't playback events, so they are watched here.
         queueShapeTracker = ChangeTracker.track({ [weak player] in QueueShape(player) }, initial: false) { [weak self] _ in
             guard let self, self.player?.currentSong != nil else { return }
             self.write()
+        }
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.write()
+            }
+        }
+        if player.currentSong != nil {
+            write()
+        } else if var existing = lastWritten, existing.isPlaying {
+            existing.isPlaying = false
+            existing.updatedAt = Date()
+            existing.save(to: defaults)
+            lastWritten = existing
+            reload()
+        }
+    }
+
+    deinit {
+        if let backgroundObserver {
+            NotificationCenter.default.removeObserver(backgroundObserver)
         }
     }
 
@@ -446,15 +479,23 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     func write(playing: Bool? = nil) {
         guard let player else { return }
         guard var snapshot = Self.snapshot(of: player, playing: playing) else {
-            NowPlayingSnapshot.clear(from: defaults)
-            lastWritten = nil
-            reload()
+            // Preserve the last played track as paused rather than reverting to "Nothing played yet".
+            if var preserved = lastWritten ?? NowPlayingSnapshot.load(from: defaults) {
+                preserved.isPlaying = false
+                preserved.updatedAt = Date()
+                preserved.save(to: defaults)
+                lastWritten = preserved
+                reload()
+            }
             return
         }
-        if snapshot.artworkURL == lastArtworkURL, let previous = lastWritten?.artworkFileName {
-            snapshot.artworkFileName = previous
+        updateRecentItems(with: snapshot)
+        snapshot.recentItems = recentItems
+        if snapshot.artworkURL == lastArtworkURL {
+            snapshot.artworkFileName = lastWritten?.artworkFileName
+            snapshot.backgroundColors = lastColors
         } else {
-            saveArtwork(snapshot.artworkURL)
+            saveArtwork(snapshot.artworkURL, videoId: snapshot.videoId)
         }
         snapshot.save(to: defaults)
         let changedVisibly = lastWritten.map { !$0.sameFace(as: snapshot) } ?? true
@@ -467,23 +508,97 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    /// Copies the cover into the App Group, then writes the snapshot again pointing at it.
-    private func saveArtwork(_ raw: String?) {
+    private func updateRecentItems(with snapshot: NowPlayingSnapshot) {
+        let existingFile = recentItems.first(where: { $0.id == snapshot.videoId })?.artworkFileName
+        let item = WidgetRecentItem(
+            id: snapshot.videoId,
+            title: snapshot.title,
+            subtitle: snapshot.artist.isEmpty ? nil : snapshot.artist,
+            artworkURL: snapshot.artworkURL,
+            artworkFileName: existingFile,
+            deepLinkURL: "bitchord://play?v=\(snapshot.videoId)"
+        )
+        recentItems.removeAll { $0.id == snapshot.videoId }
+        recentItems.insert(item, at: 0)
+        if recentItems.count > 4 {
+            recentItems = Array(recentItems.prefix(4))
+        }
+    }
+
+    /// Copies the cover and extracted dominant colors into the App Group, then updates the snapshot.
+    private func saveArtwork(_ raw: String?, videoId: String) {
         lastArtworkURL = raw
+        lastColors = nil
         guard let raw, let url = URL(string: raw), let container = NowPlayingSnapshot.containerURL else { return }
         Task { [weak self] in
             guard let image = await ArtworkImageCache.shared.image(for: url),
                   let data = image.jpegData(compressionQuality: 0.85) else { return }
-            // Checked before the file is touched: after a quick skip an older cover can arrive
+            let colors = Self.extractColors(from: image)
+            let recentName = "recent_art_\(videoId).jpg"
+            let recentFile = container.appending(path: recentName)
+            _ = try? data.write(to: recentFile, options: .atomic)
+            // Checked before the primary file is touched: after a quick skip an older cover can arrive
             // after the newer one, and must not overwrite the single shared file under it.
             guard let self, self.lastArtworkURL == raw, var snapshot = self.lastWritten else { return }
+            if let idx = self.recentItems.firstIndex(where: { $0.id == videoId }) {
+                self.recentItems[idx].artworkFileName = recentName
+            }
             let file = container.appending(path: NowPlayingSnapshot.artworkFileName)
             guard (try? data.write(to: file, options: .atomic)) != nil else { return }
             snapshot.artworkFileName = NowPlayingSnapshot.artworkFileName
+            snapshot.backgroundColors = colors
+            snapshot.recentItems = self.recentItems
             snapshot.save(to: self.defaults)
+            self.lastColors = colors
             self.lastWritten = snapshot
             self.reload()
         }
+    }
+
+    /// Extracts contrast-safe dominant primary and secondary background colors from `image`.
+    static func extractColors(from image: UIImage) -> WidgetPaletteColors {
+        let size = CGSize(width: 16, height: 16)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        guard let cg = small.cgImage,
+              let provider = cg.dataProvider,
+              let data = provider.data,
+              let bytes = CFDataGetBytePtr(data) else { return .fallback }
+        let bpp = cg.bitsPerPixel / 8
+        let bpr = cg.bytesPerRow
+        guard bpp >= 3 else { return .fallback }
+
+        var topR = 0.0, topG = 0.0, topB = 0.0, topCount = 0.0
+        var botR = 0.0, botG = 0.0, botB = 0.0, botCount = 0.0
+        for y in 0..<cg.height {
+            for x in 0..<cg.width {
+                let offset = y * bpr + x * bpp
+                let r = Double(bytes[offset]) / 255.0
+                let g = Double(bytes[offset + 1]) / 255.0
+                let b = Double(bytes[offset + 2]) / 255.0
+                if y < cg.height / 2 {
+                    topR += r; topG += g; topB += b; topCount += 1
+                } else {
+                    botR += r; botG += g; botB += b; botCount += 1
+                }
+            }
+        }
+        func clampDark(_ r: Double, _ g: Double, _ b: Double) -> (Double, Double, Double) {
+            let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            let maxLum = 0.34
+            let scale = lum > maxLum ? (maxLum / lum) : 1.0
+            return (max(0.06, r * scale), max(0.06, g * scale), max(0.08, b * scale))
+        }
+        let (pr, pg, pb) = clampDark(topR / max(1, topCount), topG / max(1, topCount), topB / max(1, topCount))
+        let (sr, sg, sb) = clampDark((botR / max(1, botCount)) * 0.72, (botG / max(1, botCount)) * 0.72, (botB / max(1, botCount)) * 0.72)
+        return WidgetPaletteColors(
+            primaryRed: pr, primaryGreen: pg, primaryBlue: pb,
+            secondaryRed: sr, secondaryGreen: sg, secondaryBlue: sb
+        )
     }
 
     func playback(didStart song: Song, durationMs: Int64, isPlaying: Bool, previous: Song?, previousListened: Bool, previousPositionMs: Int64) {
@@ -498,6 +613,8 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
         // Position only: saved for extrapolation, but not worth a widget reload.
         guard let player, var snapshot = Self.snapshot(of: player, playing: isPlaying) else { return }
         snapshot.artworkFileName = lastWritten?.artworkFileName
+        snapshot.backgroundColors = lastColors
+        snapshot.recentItems = recentItems
         snapshot.save(to: defaults)
         lastWritten = snapshot
     }

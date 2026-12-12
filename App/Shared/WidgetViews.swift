@@ -2,11 +2,6 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-// Ports res/layout/widget_media_compact.xml, widget_media_wide.xml and widget_media_pill.xml.
-//
-// Compiled into the app as well as the widget so the app's tests (and the debug gallery) can lay
-// them out; the widget draws them through WidgetKit's container background, the app inline.
-
 /// Where a widget view is being drawn.
 enum WidgetCanvas {
     /// On the Home Screen: the background goes to WidgetKit (`containerBackground`), which rounds
@@ -16,8 +11,7 @@ enum WidgetCanvas {
     case inline
 }
 
-/// The Android widget's stand-in cover (`widget_preview_art.xml`): used when a track has no art and
-/// in the gallery preview. The bottom third darkens on its own, standing in for the scrim.
+/// Neutral dark stand-in cover used when a track has no cached artwork.
 struct WidgetPlaceholderArt: View {
     var body: some View {
         LinearGradient(
@@ -32,68 +26,141 @@ struct WidgetPlaceholderArt: View {
     }
 }
 
-/// Full-bleed cover whose foot dissolves into a blur for the transport band (MediaWidgetArt.render):
-/// the blurred copy ramps in over a region far taller than the band and stops short of full, then a
-/// scrim darkens the band itself.
-struct WidgetCoverBackdrop: View {
-    var art: WidgetArt?
-    /// Height of the transport band in points (`widget_band_compact` 66 / `widget_band_wide` 60).
-    var band: CGFloat
-
-    /// MediaWidgetArt.BLUR_REGION_SCALE: how much taller than the band the blur's ramp is.
-    static let blurRegionScale: CGFloat = 2.2
+/// Smooth artwork-derived gradient background matching Spotify's adaptive widget cards.
+struct WidgetAdaptiveBackground: View {
+    var colors: WidgetPaletteColors?
 
     var body: some View {
-        GeometryReader { proxy in
-            let height = max(proxy.size.height, 1)
-            let region = min(band * Self.blurRegionScale, height)
-            let rampStart = (height - region) / height
-            let bandStart = (height - band) / height
-            ZStack {
-                if let art {
-                    Image(uiImage: art.cover)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                        .clipped()
-                    Image(uiImage: art.softened)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                        .clipped()
-                        .mask(
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .clear, location: 0),
-                                    .init(color: .clear, location: rampStart),
-                                    .init(color: .black.opacity(0.35), location: rampStart + (bandStart - rampStart) * 0.6),
-                                    .init(color: .black.opacity(0.92), location: bandStart),
-                                    .init(color: .black.opacity(0.92), location: 1),
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0),
-                            .init(color: .clear, location: max(0, bandStart - 0.12)),
-                            .init(color: .black.opacity(0.45), location: 1),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                } else {
-                    WidgetPlaceholderArt()
-                }
-            }
+        let palette = colors ?? .fallback
+        let top = Color(red: palette.primaryRed, green: palette.primaryGreen, blue: palette.primaryBlue)
+        let bottom = Color(red: palette.secondaryRed, green: palette.secondaryGreen, blue: palette.secondaryBlue)
+        ZStack {
+            LinearGradient(
+                colors: [top, bottom],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            LinearGradient(
+                colors: [.clear, .black.opacity(0.18)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
         }
         .accessibilityHidden(true)
     }
 }
 
-/// One transport glyph: a live App Intent button with a track, a plain dimmed glyph without one (so
-/// the tap falls through to the widget's URL and opens the app, like MediaWidget's `open` intent).
+/// Original BitChord app icon badge displayed in the top-right of BitChord widgets.
+struct WidgetBrandLogo: View {
+    var size: CGFloat = 22
+
+    var body: some View {
+        Image("BitChordAppIcon")
+            .resizable()
+            .scaledToFill()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                    .strokeBorder(.white.opacity(0.16), lineWidth: 0.5)
+            )
+            .accessibilityHidden(true)
+    }
+}
+
+/// Large circular Play/Pause button matching Spotify's widget transport button.
+struct WidgetCircularPlayButton: View {
+    var symbol: String
+    var label: String
+    var isLive: Bool
+    var size: CGFloat = 38
+    var accent: Color = .black
+
+    var body: some View {
+        let circle = ZStack {
+            Circle()
+                .fill(isLive ? Color.white : Color.white.opacity(0.35))
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.44, weight: .bold))
+                .foregroundStyle(accent)
+                .offset(x: symbol == "play.fill" ? 1 : 0)
+        }
+        .frame(width: size, height: size)
+        .widgetAccentable()
+
+        if isLive {
+            Button(intent: TogglePlaybackIntent()) {
+                circle
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+        } else {
+            circle.accessibilityLabel(label)
+        }
+    }
+}
+
+/// Artwork tile for a widget card or recently played row.
+struct WidgetArtTile: View {
+    var image: UIImage?
+    var cornerRadius: CGFloat = 8
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                WidgetPlaceholderArt()
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(.white.opacity(0.1), lineWidth: 0.5)
+        )
+    }
+}
+
+/// Playback progress bar supporting live WidgetKit date interpolation while playing and
+/// static fraction display while paused.
+struct WidgetProgressBar: View {
+    var snapshot: NowPlayingSnapshot?
+
+    var body: some View {
+        let durationSec = Double(max(snapshot?.durationMs ?? 0, 0)) / 1_000.0
+        let basePositionSec = Double(max(snapshot?.positionMs ?? 0, 0)) / 1_000.0
+        let fraction: Double = durationSec > 0 ? min(1, max(0, basePositionSec / durationSec)) : 0
+
+        if let snapshot, snapshot.isPlaying, durationSec > 0, basePositionSec < durationSec {
+            let startDate = snapshot.updatedAt.addingTimeInterval(-basePositionSec)
+            let endDate = startDate.addingTimeInterval(durationSec)
+            ProgressView(timerInterval: startDate...endDate, countsDown: false) {
+                EmptyView()
+            } currentValueLabel: {
+                EmptyView()
+            }
+            .progressViewStyle(.linear)
+            .tint(.white)
+            .frame(height: 3)
+            .scaleEffect(x: 1, y: 0.75, anchor: .center)
+        } else {
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(.white.opacity(0.22))
+                    Capsule()
+                        .fill(.white.opacity(0.88))
+                        .frame(width: max(0, proxy.size.width * fraction))
+                }
+            }
+            .frame(height: 3)
+        }
+    }
+}
+
+/// One transport glyph used by the pill widget.
 struct WidgetControl<Intent: AppIntent>: View {
     var intent: Intent
     var symbol: String
@@ -113,7 +180,6 @@ struct WidgetControl<Intent: AppIntent>: View {
             .frame(maxWidth: fillsWidth ? .infinity : nil)
             .frame(width: fillsWidth ? nil : height, height: height)
             .background {
-                // widget_toggle_on: a soft disc behind a toggle that is on.
                 if isOn { Circle().fill(.white.opacity(0.2)).frame(width: height, height: height) }
             }
             .contentShape(Rectangle())
@@ -140,91 +206,145 @@ private extension View {
     }
 }
 
-/// The 2×2 (systemSmall): full-bleed art, the title on its own line over three centred buttons.
+/// Spotify-style Small Widget (2×2): artwork upper-left, original BitChord icon upper-right,
+/// title & artist lower-left, large circular Play/Pause lower-right over dynamic artwork colors.
 struct CompactWidgetView: View {
     var snapshot: NowPlayingSnapshot?
     var art: WidgetArt?
     var canvas: WidgetCanvas = .widgetKit
 
-    static let band: CGFloat = 66
-
     var body: some View {
         let face = WidgetFace(snapshot)
-        VStack(spacing: 3) {
-            Spacer(minLength: 0)
-            Text(face.title)
-                .font(.system(.footnote, weight: .semibold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 4)
-            HStack(spacing: 0) {
-                WidgetControl(intent: PreviousTrackIntent(), symbol: "backward.fill", label: SharedStrings.widgetPrevious,
-                              opacity: face.opacity(.previous), isLive: face.hasTrack, glyph: 17, height: 40)
-                WidgetControl(intent: TogglePlaybackIntent(), symbol: face.toggleSymbol, label: face.toggleLabel,
-                              opacity: face.opacity(.togglePlayPause), isLive: face.hasTrack, glyph: 20, height: 40)
-                WidgetControl(intent: NextTrackIntent(), symbol: "forward.fill", label: SharedStrings.widgetNext,
-                              opacity: face.opacity(.next), isLive: face.hasTrack, glyph: 17, height: 40)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                WidgetArtTile(image: art?.cover, cornerRadius: 8)
+                    .frame(width: 58, height: 58)
+                    .accessibilityLabel(SharedStrings.widgetArtwork)
+                Spacer(minLength: 8)
+                WidgetBrandLogo(size: 22)
+            }
+
+            Spacer(minLength: 8)
+
+            HStack(alignment: .bottom, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(face.title)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(face.hasTrack ? 1 : 2)
+                        .truncationMode(.tail)
+                    if face.hasTrack, let artist = face.artist {
+                        Text(artist)
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                WidgetCircularPlayButton(
+                    symbol: face.toggleSymbol,
+                    label: face.toggleLabel,
+                    isLive: face.hasTrack,
+                    size: 38
+                )
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.bottom, 4)
+        .padding(14)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .widgetBackground(canvas) { WidgetCoverBackdrop(art: art, band: Self.band) }
+        .widgetBackground(canvas) {
+            WidgetAdaptiveBackground(colors: snapshot?.backgroundColors)
+        }
         .widgetURL(SharedConstants.openPlayerURL)
     }
 }
 
-/// The 4×2 (systemMedium): the same cover, with the title and artist beside the three buttons.
+/// Spotify-style Medium Widget (4×2): upper artwork + title/artist + circular Play/Pause +
+/// original BitChord icon, middle progress indicator, lower 4 recently played artwork tiles.
 struct WideWidgetView: View {
     var snapshot: NowPlayingSnapshot?
     var art: WidgetArt?
+    var recentArt: [String: UIImage] = [:]
     var canvas: WidgetCanvas = .widgetKit
-
-    static let band: CGFloat = 60
 
     var body: some View {
         let face = WidgetFace(snapshot)
-        VStack(spacing: 0) {
-            Spacer(minLength: 0)
-            HStack(spacing: 0) {
+        let recents = Array((snapshot?.recentItems ?? []).prefix(4))
+
+        VStack(alignment: .leading, spacing: 8) {
+            // Upper section: artwork, title/artist, play/pause, BitChord app icon
+            HStack(spacing: 10) {
+                WidgetArtTile(image: art?.cover, cornerRadius: 8)
+                    .frame(width: 48, height: 48)
+                    .accessibilityLabel(SharedStrings.widgetArtwork)
+
                 VStack(alignment: .leading, spacing: 2) {
                     Text(face.title)
-                        .font(.system(.subheadline, weight: .semibold))
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     if face.hasTrack, let artist = face.artist {
                         Text(artist)
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.7))
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.75))
                             .lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 8)
-                WidgetControl(intent: PreviousTrackIntent(), symbol: "backward.fill", label: SharedStrings.widgetPrevious,
-                              opacity: face.opacity(.previous), isLive: face.hasTrack, glyph: 18, height: 44, fillsWidth: false)
-                WidgetControl(intent: TogglePlaybackIntent(), symbol: face.toggleSymbol, label: face.toggleLabel,
-                              opacity: face.opacity(.togglePlayPause), isLive: face.hasTrack, glyph: 22, height: 44, fillsWidth: false)
-                WidgetControl(intent: NextTrackIntent(), symbol: "forward.fill", label: SharedStrings.widgetNext,
-                              opacity: face.opacity(.next), isLive: face.hasTrack, glyph: 18, height: 44, fillsWidth: false)
+
+                WidgetCircularPlayButton(
+                    symbol: face.toggleSymbol,
+                    label: face.toggleLabel,
+                    isLive: face.hasTrack,
+                    size: 36
+                )
+
+                WidgetBrandLogo(size: 22)
+                    .frame(maxHeight: .infinity, alignment: .top)
             }
-            .frame(height: Self.band)
-            .padding(.leading, 14)
-            .padding(.trailing, 4)
+
+            // Middle section: playback progress indicator + subtle separator
+            VStack(spacing: 6) {
+                WidgetProgressBar(snapshot: snapshot)
+                Rectangle()
+                    .fill(.white.opacity(0.12))
+                    .frame(height: 0.5)
+            }
+
+            // Lower section: 4 recently played tiles with real cached artwork & deep links
+            HStack(spacing: 10) {
+                ForEach(0..<4, id: \.self) { index in
+                    if index < recents.count {
+                        let item = recents[index]
+                        let url = URL(string: item.deepLinkURL) ?? SharedConstants.openPlayerURL
+                        Link(destination: url) {
+                            WidgetArtTile(image: recentArt[item.id], cornerRadius: 8)
+                                .frame(maxWidth: .infinity)
+                                .aspectRatio(1, contentMode: .fit)
+                        }
+                        .accessibilityLabel(item.title)
+                    } else {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(.white.opacity(0.08))
+                            .frame(maxWidth: .infinity)
+                            .aspectRatio(1, contentMode: .fit)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            .frame(maxHeight: 46)
         }
+        .padding(14)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .widgetBackground(canvas) { WidgetCoverBackdrop(art: art, band: Self.band) }
+        .widgetBackground(canvas) {
+            WidgetAdaptiveBackground(colors: snapshot?.backgroundColors)
+        }
         .widgetURL(SharedConstants.openPlayerURL)
     }
 }
 
 /// The 4×1 row: the cover in a circle, the track over Like, previous, play, next and Shuffle.
-///
-/// iOS has no one-row Home Screen size, so this is offered in the medium slot (the closest native
-/// size), with the row centred on a body of the cover blurred to colour — the capsule's body grown
-/// to fill the widget.
 struct PillWidgetView: View {
     var snapshot: NowPlayingSnapshot?
     var art: WidgetArt?
@@ -279,7 +399,7 @@ struct PillWidgetView: View {
                 if let art {
                     Image(uiImage: art.body).resizable().scaledToFill()
                 } else {
-                    WidgetPlaceholderArt()
+                    WidgetAdaptiveBackground(colors: snapshot?.backgroundColors)
                 }
                 Color.black.opacity(0.12)
             }

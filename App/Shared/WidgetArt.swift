@@ -32,6 +32,20 @@ struct WidgetArt {
         return make(from: image)
     }
 
+    /// Loads cached thumbnails for the medium widget's recently played row.
+    static func loadRecent(for snapshot: NowPlayingSnapshot?) -> [String: UIImage] {
+        guard let items = snapshot?.recentItems else { return [:] }
+        var map: [String: UIImage] = [:]
+        for item in items.prefix(4) {
+            if let url = NowPlayingSnapshot.recentArtworkFileURL(for: item.artworkFileName),
+               let data = try? Data(contentsOf: url),
+               let image = UIImage(data: data) {
+                map[item.id] = image
+            }
+        }
+        return map
+    }
+
     static func make(from image: UIImage) -> WidgetArt? {
         guard let cover = downscaled(image), let input = CIImage(image: cover) else { return nil }
         let extent = input.extent

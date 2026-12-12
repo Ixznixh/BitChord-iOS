@@ -1,12 +1,42 @@
 import Foundation
 
-/// What the home-screen widget shows: the current track and the player's state, written by the app
-/// into the App Group whenever either changes (Android's widget RemoteViews update).
+/// Dominant colors extracted from album artwork in the main app and cached for the widget's
+/// adaptive gradient background.
+struct WidgetPaletteColors: Codable, Hashable {
+    var primaryRed: Double
+    var primaryGreen: Double
+    var primaryBlue: Double
+    var secondaryRed: Double
+    var secondaryGreen: Double
+    var secondaryBlue: Double
+
+    /// Neutral dark fallback when artwork is unavailable.
+    static let fallback = WidgetPaletteColors(
+        primaryRed: 0.17,
+        primaryGreen: 0.19,
+        primaryBlue: 0.24,
+        secondaryRed: 0.08,
+        secondaryGreen: 0.09,
+        secondaryBlue: 0.12
+    )
+}
+
+/// One recently played item shown in the lower row of the medium Spotify-style widget.
+struct WidgetRecentItem: Codable, Hashable, Identifiable {
+    var id: String
+    var title: String
+    var subtitle: String?
+    var artworkURL: String?
+    var artworkFileName: String?
+    var deepLinkURL: String
+}
+
+/// What the home-screen widget shows: the current or last played track and the player's state,
+/// written by the app into the App Group whenever playback state or listening history changes.
 ///
-/// Compiled into both the app and the widget. The app writes with ``save(to:)``; the widget reads
-/// with ``load(from:)`` in its timeline provider. The artwork is copied into the group container
-/// (``artworkFileName``) because a widget renders from local data and should not wait on the
-/// network for a cover.
+/// Compiled into both the app and the widget. The app writes atomically to both the App Group
+/// container JSON file and `UserDefaults(suiteName:)`; the widget reads with ``load(from:container:)``
+/// in its timeline provider.
 struct NowPlayingSnapshot: Codable, Hashable {
     /// Bumped when the shape changes incompatibly; a reader ignores a snapshot it doesn't know.
     static let currentVersion = 1
@@ -29,11 +59,16 @@ struct NowPlayingSnapshot: Codable, Hashable {
     var hasPrevious: Bool
     var positionMs: Int64
     var durationMs: Int64
-    /// When ``positionMs`` was sampled, so a widget can extrapolate a progress bar while playing.
+    /// When ``positionMs`` was sampled, so a widget can extrapolate progress while playing.
     var updatedAt: Date
+    /// Dominant colors extracted from the current artwork for adaptive widget gradients.
+    var backgroundColors: WidgetPaletteColors?
+    /// Up to four recently played tracks for the medium widget's lower row.
+    var recentItems: [WidgetRecentItem]?
 
-    /// Where snapshots live: the App Group's defaults.
+    /// Where snapshots live: the App Group's defaults and atomic JSON file in the shared container.
     static let defaultsKey = "now_playing_snapshot"
+    static let snapshotFileName = "now_playing_snapshot.json"
     static let artworkFileName = "now_playing_artwork.jpg"
 
     static var sharedDefaults: UserDefaults? { UserDefaults(suiteName: SharedConstants.appGroup) }
@@ -43,26 +78,62 @@ struct NowPlayingSnapshot: Codable, Hashable {
     }
 
     /// The snapshot last written, or nil (nothing played yet, or an unknown version).
-    static func load(from defaults: UserDefaults? = sharedDefaults) -> NowPlayingSnapshot? {
-        guard let data = defaults?.data(forKey: defaultsKey),
-              let snapshot = try? JSONDecoder().decode(NowPlayingSnapshot.self, from: data),
-              snapshot.version == currentVersion else { return nil }
-        return snapshot
+    /// Reads from both the atomic App Group container file and shared defaults, choosing the newer valid copy.
+    static func load(from defaults: UserDefaults? = sharedDefaults, container: URL? = nil) -> NowPlayingSnapshot? {
+        let effectiveContainer = container ?? (defaults === sharedDefaults ? containerURL : nil)
+        let fileSnapshot: NowPlayingSnapshot? = {
+            guard let fileURL = effectiveContainer?.appending(path: snapshotFileName),
+                  let data = try? Data(contentsOf: fileURL),
+                  let decoded = try? JSONDecoder().decode(NowPlayingSnapshot.self, from: data),
+                  decoded.version == currentVersion else { return nil }
+            return decoded
+        }()
+        let defaultsSnapshot: NowPlayingSnapshot? = {
+            guard let data = defaults?.data(forKey: defaultsKey),
+                  let decoded = try? JSONDecoder().decode(NowPlayingSnapshot.self, from: data),
+                  decoded.version == currentVersion else { return nil }
+            return decoded
+        }()
+
+        switch (fileSnapshot, defaultsSnapshot) {
+        case (.some(let f), .some(let d)):
+            return f.updatedAt >= d.updatedAt ? f : d
+        case (.some(let f), .none):
+            return f
+        case (.none, .some(let d)):
+            return d
+        case (.none, .none):
+            return nil
+        }
     }
 
-    func save(to defaults: UserDefaults? = NowPlayingSnapshot.sharedDefaults) {
+    func save(to defaults: UserDefaults? = NowPlayingSnapshot.sharedDefaults, container: URL? = nil) {
         guard let data = try? JSONEncoder().encode(self) else { return }
         defaults?.set(data, forKey: Self.defaultsKey)
+        let effectiveContainer = container ?? (defaults === Self.sharedDefaults ? Self.containerURL : nil)
+        if let fileURL = effectiveContainer?.appending(path: Self.snapshotFileName) {
+            try? data.write(to: fileURL, options: .atomic)
+        }
     }
 
-    /// Nothing is playing any more (the queue was cleared).
-    static func clear(from defaults: UserDefaults? = sharedDefaults) {
+    /// Explicit reset when no snapshot should exist.
+    static func clear(from defaults: UserDefaults? = sharedDefaults, container: URL? = nil) {
         defaults?.removeObject(forKey: defaultsKey)
+        let effectiveContainer = container ?? (defaults === sharedDefaults ? containerURL : nil)
+        if let fileURL = effectiveContainer?.appending(path: snapshotFileName) {
+            try? FileManager.default.removeItem(at: fileURL)
+        }
     }
 
     /// The saved cover, when there is one.
     var artworkFileURL: URL? {
         guard let artworkFileName, let root = Self.containerURL else { return nil }
         return root.appending(path: artworkFileName)
+    }
+
+    /// Resolves a recent item's cached artwork inside the App Group container.
+    static func recentArtworkFileURL(for fileName: String?, container: URL? = containerURL) -> URL? {
+        guard let fileName, let root = container else { return nil }
+        return root.appending(path: fileName)
     }
 }
