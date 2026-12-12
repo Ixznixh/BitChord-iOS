@@ -69,24 +69,22 @@ struct RootTabView: View {
 
     @ViewBuilder
     private var tabShell: some View {
-        if #available(iOS 26.0, *) {
-            TabView(selection: tabSelection) {
-                Tab(AppTab.home.title, systemImage: AppTab.home.symbol, value: AppTab.home) {
-                    TabStack(tab: .home, hostsBottomAccessory: false)
+        if #available(iOS 26.1, *) {
+            baseLiquidGlassTabView
+                .tabBarMinimizeBehavior(.onScrollDown)
+                .tabViewBottomAccessory(isEnabled: player.currentSong != nil) {
+                    LiquidGlassMiniPlayerAccessory(tab: router.selectedTab)
                 }
-                Tab(AppTab.explore.title, systemImage: AppTab.explore.symbol, value: AppTab.explore) {
-                    TabStack(tab: .explore, hostsBottomAccessory: false)
-                }
-                Tab(AppTab.library.title, systemImage: AppTab.library.symbol, value: AppTab.library) {
-                    TabStack(tab: .library, hostsBottomAccessory: false)
-                }
-                Tab(AppTab.search.title, systemImage: AppTab.search.symbol, value: AppTab.search, role: .search) {
-                    TabStack(tab: .search, hostsBottomAccessory: false)
-                }
-            }
-            .tabBarMinimizeBehavior(.onScrollDown)
-            .tabViewBottomAccessory(isEnabled: player.currentSong != nil) {
-                LiquidGlassMiniPlayerAccessory(tab: router.selectedTab)
+        } else if #available(iOS 26.0, *) {
+            if player.currentSong != nil {
+                baseLiquidGlassTabView
+                    .tabBarMinimizeBehavior(.onScrollDown)
+                    .tabViewBottomAccessory {
+                        LiquidGlassMiniPlayerAccessory(tab: router.selectedTab)
+                    }
+            } else {
+                baseLiquidGlassTabView
+                    .tabBarMinimizeBehavior(.onScrollDown)
             }
         } else {
             TabView(selection: tabSelection) {
@@ -95,6 +93,24 @@ struct RootTabView: View {
                         .tabItem { Label(tab.title, systemImage: tab.symbol) }
                         .tag(tab)
                 }
+            }
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private var baseLiquidGlassTabView: some View {
+        TabView(selection: tabSelection) {
+            Tab(AppTab.home.title, systemImage: AppTab.home.symbol, value: AppTab.home) {
+                TabStack(tab: .home, hostsBottomAccessory: false)
+            }
+            Tab(AppTab.explore.title, systemImage: AppTab.explore.symbol, value: AppTab.explore) {
+                TabStack(tab: .explore, hostsBottomAccessory: false)
+            }
+            Tab(AppTab.library.title, systemImage: AppTab.library.symbol, value: AppTab.library) {
+                TabStack(tab: .library, hostsBottomAccessory: false)
+            }
+            Tab(AppTab.search.title, systemImage: AppTab.search.symbol, value: AppTab.search, role: .search) {
+                TabStack(tab: .search, hostsBottomAccessory: false)
             }
         }
     }
