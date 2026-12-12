@@ -51,14 +51,29 @@ struct WidgetAdaptiveBackground: View {
     }
 }
 
+private extension Image {
+    @ViewBuilder
+    func resizableWidgetFullColor() -> some View {
+        if #available(iOS 18.0, *) {
+            self
+                .resizable()
+                .widgetAccentedRenderingMode(.fullColor)
+                .scaledToFill()
+        } else {
+            self
+                .resizable()
+                .scaledToFill()
+        }
+    }
+}
+
 /// Original BitChord app icon badge displayed in the top-right of BitChord widgets.
 struct WidgetBrandLogo: View {
     var size: CGFloat = 22
 
     var body: some View {
-        let icon = Image("BitChordAppIcon")
-            .resizable()
-            .scaledToFill()
+        Image("BitChordAppIcon")
+            .resizableWidgetFullColor()
             .frame(width: size, height: size)
             .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
             .overlay(
@@ -66,12 +81,6 @@ struct WidgetBrandLogo: View {
                     .strokeBorder(.white.opacity(0.16), lineWidth: 0.5)
             )
             .accessibilityHidden(true)
-
-        if #available(iOS 18.0, *) {
-            icon.widgetAccentedRenderingMode(.fullColor)
-        } else {
-            icon
-        }
     }
 }
 
@@ -122,16 +131,8 @@ struct WidgetArtTile: View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         Group {
             if let image {
-                if #available(iOS 18.0, *) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .widgetAccentedRenderingMode(.fullColor)
-                } else {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                }
+                Image(uiImage: image)
+                    .resizableWidgetFullColor()
             } else if renderingMode == .accented {
                 ZStack {
                     Color.white.opacity(0.14)
@@ -380,16 +381,10 @@ struct PillWidgetView: View {
     var body: some View {
         let face = WidgetFace(snapshot)
         HStack(spacing: 6) {
-            Group {
-                if let art {
-                    Image(uiImage: art.cover).resizable().scaledToFill()
-                } else {
-                    WidgetPlaceholderArt()
-                }
-            }
-            .frame(width: 64, height: 64)
-            .clipShape(Circle())
-            .accessibilityLabel(SharedStrings.widgetArtwork)
+            WidgetArtTile(image: art?.cover, cornerRadius: 32)
+                .frame(width: 64, height: 64)
+                .clipShape(Circle())
+                .accessibilityLabel(SharedStrings.widgetArtwork)
             VStack(alignment: .leading, spacing: 0) {
                 Text(face.pillTitle)
                     .font(.system(.callout, weight: .semibold))
@@ -424,7 +419,7 @@ struct PillWidgetView: View {
         .widgetBackground(canvas) {
             ZStack {
                 if let art {
-                    Image(uiImage: art.body).resizable().scaledToFill()
+                    Image(uiImage: art.body).resizableWidgetFullColor()
                 } else {
                     WidgetAdaptiveBackground(colors: snapshot?.backgroundColors)
                 }
