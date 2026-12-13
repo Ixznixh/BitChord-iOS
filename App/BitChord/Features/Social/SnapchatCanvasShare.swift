@@ -111,8 +111,9 @@ enum SnapchatAvailability {
 
     /// Checks `LSApplicationQueriesSchemes` (`snapchat`) without fabricating a Creative Kit
     /// client session when no Snapchat Developer application ID is registered.
-    static func currentStatus(canOpenURL: (URL) -> Bool = { UIApplication.shared.canOpenURL($0) }) -> SnapchatAppStatus {
-        canOpenURL(schemeURL) ? .installed : .notInstalled
+    static func currentStatus(canOpenURL: ((URL) -> Bool)? = nil) -> SnapchatAppStatus {
+        let check = canOpenURL ?? { UIApplication.shared.canOpenURL($0) }
+        return check(schemeURL) ? .installed : .notInstalled
     }
 }
 
@@ -820,11 +821,11 @@ final class SnapchatShareModel {
     @ObservationIgnored private var prepareTask: Task<Void, Never>?
 
     init(
-        snapchatStatus: SnapchatAppStatus = SnapchatAvailability.currentStatus(),
+        snapchatStatus: SnapchatAppStatus? = nil,
         prepare: @escaping @Sendable () async throws -> SnapchatShareArtifact,
         saver: @escaping @Sendable (SnapchatShareArtifact) async -> Bool = SnapchatPhotos.saveArtifact
     ) {
-        self.snapchatStatus = snapchatStatus
+        self.snapchatStatus = snapchatStatus ?? SnapchatAvailability.currentStatus()
         self.prepareClosure = prepare
         self.saver = saver
     }

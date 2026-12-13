@@ -1,6 +1,7 @@
 import AVFoundation
 import BitChordCore
 import CoreVideo
+import os
 import PlaybackQueue
 import SwiftUI
 import UIKit
@@ -120,7 +121,7 @@ final class SnapchatCanvasShareTests: XCTestCase {
         harness.player.play([song], startAt: 0)
         await waitUntil("playing before snapchat share") { harness.engine.isPlaying }
 
-        let savedExpectation = expectation(description: "artifact saved")
+        let savedPath = OSAllocatedUnfairLock<String?>(initialState: nil)
         let model = SnapchatShareModel(
             snapchatStatus: .installed,
             prepare: {
@@ -133,7 +134,7 @@ final class SnapchatCanvasShareTests: XCTestCase {
             },
             saver: { artifact in
                 let exists = FileManager.default.fileExists(atPath: artifact.fileURL.path)
-                savedExpectation.fulfill()
+                savedPath.withLock { $0 = artifact.fileURL.path }
                 return exists
             }
         )
@@ -143,7 +144,7 @@ final class SnapchatCanvasShareTests: XCTestCase {
         let fileURL = try XCTUnwrap(model.artifact?.fileURL)
 
         await model.save()
-        await fulfillment(of: [savedExpectation], timeout: 2.0)
+        XCTAssertEqual(savedPath.withLock { $0 }, fileURL.path)
         XCTAssertTrue(model.saved)
         XCTAssertTrue(harness.engine.isPlaying, "Preparing or saving a Snapchat share must not interrupt playback")
         XCTAssertEqual(harness.player.currentSong?.videoId, song.videoId)
