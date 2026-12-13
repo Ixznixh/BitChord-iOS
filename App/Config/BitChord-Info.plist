@@ -71,5 +71,9 @@
 	<array>
 		<string>snapchat</string>
 	</array>
+	<key>SCSDKClientId</key>
+	<string>$(SNAPCHAT_CLIENT_ID)</string>
+	<key>SCSDKRedirectUrl</key>
+	<string>bitchord://snapchat-callback</string>
 </dict>
 </plist>

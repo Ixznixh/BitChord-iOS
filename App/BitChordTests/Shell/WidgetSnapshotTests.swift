@@ -220,4 +220,55 @@ final class WidgetSnapshotTests: XCTestCase {
             - min(grayColors.primaryRed, grayColors.primaryGreen, grayColors.primaryBlue)
         XCTAssertLessThan(spread, 0.05, "Neutral grey artwork should stay neutral instead of inventing artificial hue")
     }
+
+    func testMixedPosterArtworkPicksSaturatedColorOverGreyAndPreservesContrast() {
+        // 60% neutral/dark areas + 40% saturated teal-blue sky (poster-style cover).
+        let poster = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { ctx in
+            UIColor(white: 0.42, alpha: 1.0).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 38))
+            UIColor(red: 0.04, green: 0.43, blue: 0.61, alpha: 1.0).setFill()
+            ctx.fill(CGRect(x: 0, y: 38, width: 64, height: 26))
+        }
+        let colors = WidgetSnapshotObserver.extractColors(from: poster)
+        XCTAssertGreaterThan(colors.primaryBlue, colors.primaryRed + 0.18,
+                             "Chromatic teal-blue region must win over neutral grey background")
+        let maxChannel = max(colors.primaryRed, colors.primaryGreen, colors.primaryBlue)
+        let minChannel = min(colors.primaryRed, colors.primaryGreen, colors.primaryBlue)
+        let saturation = maxChannel > 0 ? (maxChannel - minChannel) / maxChannel : 0
+        XCTAssertGreaterThanOrEqual(saturation, 0.55, "Extracted color must stay richly saturated like Spotify cards")
+        let lum = 0.2126 * colors.primaryRed + 0.7152 * colors.primaryGreen + 0.0722 * colors.primaryBlue
+        XCTAssertLessThanOrEqual(lum, 0.36, "Extracted color must stay dark enough for white text legibility")
+
+        // Bright yellow artwork must clamp luminance while keeping warm hue.
+        let yellow = UIGraphicsImageRenderer(size: CGSize(width: 48, height: 48)).image { ctx in
+            UIColor(red: 0.98, green: 0.90, blue: 0.18, alpha: 1.0).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 48, height: 48))
+        }
+        let yellowColors = WidgetSnapshotObserver.extractColors(from: yellow)
+        let yellowLum = 0.2126 * yellowColors.primaryRed + 0.7152 * yellowColors.primaryGreen + 0.0722 * yellowColors.primaryBlue
+        XCTAssertLessThanOrEqual(yellowLum, 0.36)
+        XCTAssertGreaterThan(yellowColors.primaryRed, yellowColors.primaryBlue + 0.15)
+    }
+
+    func testPausedPlaybackStatePersistsPositionAndSnapshotValues() async throws {
+        let suite = "bitchord.shell.widget.paused.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let harness = PlayerHarness(test: self)
+        let observer = WidgetSnapshotObserver(player: harness.player, defaults: defaults, reloadsWidgets: false)
+        harness.player.addObserver(observer)
+        let song = try harness.song("paused12345")
+
+        harness.player.play([song], startAt: 0)
+        await waitUntil("playing") { harness.engine.isPlaying }
+
+        observer.playback(progress: song, positionMs: 65_000, durationMs: 180_000, isPlaying: false)
+        harness.player.pause()
+        await waitUntil("paused persisted") { NowPlayingSnapshot.load(from: defaults)?.isPlaying == false }
+
+        let persisted = try XCTUnwrap(NowPlayingSnapshot.load(from: defaults))
+        XCTAssertFalse(persisted.isPlaying)
+        XCTAssertEqual(persisted.videoId, song.videoId)
+        XCTAssertGreaterThanOrEqual(persisted.positionMs, 0)
+    }
 }

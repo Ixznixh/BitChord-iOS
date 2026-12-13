@@ -2140,10 +2140,20 @@ enum L10n {
     static var snapchatPreparingCanvas: String { tr("snapchat_preparing_canvas") }
     /// Animated Canvas ready (9:16)
     static var snapchatCanvasReady: String { tr("snapchat_canvas_ready") }
+    /// Animated Canvas with audio ready (9:16)
+    static var snapchatCanvasAudioReady: String { tr("snapchat_canvas_audio_ready") }
+    /// Silent Canvas ready (9:16)
+    static var snapchatCanvasSilentFallback: String { tr("snapchat_canvas_silent_fallback") }
     /// Story card ready (9:16)
     static var snapchatStaticFallback: String { tr("snapchat_static_fallback") }
     /// Direct Snapchat handoff requires an approved Snapchat Developer app ID. Use Share Sheet or Save to Photos to share your story.
     static var snapchatCreativeKitNote: String { tr("snapchat_creative_kit_note") }
+    /// Opens directly in Snapchat’s editor so you can review, add sound, and send as a Snap or Story.
+    static var snapchatNativeReadyNote: String { tr("snapchat_native_ready_note") }
+    /// Streaming sources do not permit audio extraction. Use Snapchat Sounds after opening, or share as a silent Canvas.
+    static var snapchatAudioRestrictedNote: String { tr("snapchat_audio_restricted_note") }
+    /// Snapchat could not be opened. Verify Snapchat is installed and your Snap Kit Client ID is valid, or use Share Sheet below.
+    static var snapchatHandoffFailed: String { tr("snapchat_handoff_failed") }
     /// Snapchat is not installed on this iPhone. You can still save the composition or share it via Share Sheet.
     static var snapchatNotInstalled: String { tr("snapchat_not_installed") }
     /// Share Sheet

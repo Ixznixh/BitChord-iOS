@@ -74,7 +74,11 @@ struct SongActionsSheet: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sheet.songActions")
         .sheet(isPresented: $showingSnapchatShare) {
-            SnapchatShareSheet(song: song, allowCanvasLookup: !isOffline)
+            let isImported = LocalMusicImporter.isImportedID(song.videoId)
+            SnapchatShareSheet(
+                song: song,
+                allowCanvasLookup: !isOffline || (isImported && model.network.status.isOnline)
+            )
         }
         .inAppLayoutDirection()
     }

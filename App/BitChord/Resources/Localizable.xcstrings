@@ -120729,6 +120729,26 @@
         }
       }
     },
+    "snapchat_canvas_audio_ready" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animated Canvas with audio ready (9:16)"
+          }
+        }
+      }
+    },
+    "snapchat_canvas_silent_fallback" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silent Canvas ready (9:16)"
+          }
+        }
+      }
+    },
     "snapchat_static_fallback" : {
       "localizations" : {
         "en" : {
@@ -120745,6 +120765,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Direct Snapchat handoff requires an approved Snapchat Developer app ID. Use Share Sheet or Save to Photos to share your story."
+          }
+        }
+      }
+    },
+    "snapchat_native_ready_note" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens directly in Snapchat’s editor so you can review, add sound, and send as a Snap or Story."
+          }
+        }
+      }
+    },
+    "snapchat_audio_restricted_note" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Streaming sources do not permit audio extraction. Use Snapchat Sounds after opening, or share as a silent Canvas."
+          }
+        }
+      }
+    },
+    "snapchat_handoff_failed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snapchat could not be opened. Verify Snapchat is installed and your Snap Kit Client ID is valid, or use Share Sheet below."
           }
         }
       }

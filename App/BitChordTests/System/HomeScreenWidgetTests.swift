@@ -251,6 +251,140 @@ final class HomeScreenWidgetTests: XCTestCase {
             "4x2 clear/tinted accented with 4 recents"
         )
     }
+
+    func testBottomEdgeProgressBarSitsFlushAtBottomAndClipsToCorners() throws {
+        let track = NowPlayingSnapshot(
+            videoId: "prog01",
+            title: "Progress Edge Test",
+            artist: "BitChord Artist",
+            isPlaying: false,
+            isLiked: false,
+            shuffleEnabled: false,
+            repeatMode: "OFF",
+            hasNext: true,
+            hasPrevious: true,
+            positionMs: 100_000,
+            durationMs: 200_000,
+            updatedAt: Date(),
+            backgroundColors: WidgetPaletteColors(
+                primaryRed: 0.04, primaryGreen: 0.28, primaryBlue: 0.42,
+                secondaryRed: 0.03, secondaryGreen: 0.20, secondaryBlue: 0.31
+            )
+        )
+
+        for (label, viewSize, widgetView) in [
+            ("small", CGSize(width: 158, height: 158), AnyView(
+                CompactWidgetView(snapshot: track, art: SystemWidgetGallery.sampleArt, canvas: .inline, forcedRenderingMode: .fullColor)
+                    .frame(width: 158, height: 158)
+            )),
+            ("medium", CGSize(width: 338, height: 158), AnyView(
+                WideWidgetView(snapshot: track, art: SystemWidgetGallery.sampleArt, canvas: .inline, forcedRenderingMode: .fullColor)
+                    .frame(width: 338, height: 158)
+            )),
+        ] {
+            let renderer = ImageRenderer(content: widgetView)
+            renderer.scale = 1
+            let cg = try XCTUnwrap(renderer.cgImage, "\(label) widget failed to render")
+            let pixels = try rgbaPixels(of: cg)
+            let w = cg.width
+            let h = cg.height
+            XCTAssertEqual(w, Int(viewSize.width))
+            XCTAssertEqual(h, Int(viewSize.height))
+
+            // Corner pixel (0, h - 1) must be clipped transparent by widget corner radius.
+            let cornerAlpha = pixels[((h - 1) * w) * 4 + 3]
+            XCTAssertEqual(cornerAlpha, 0, "\(label) widget bottom-left corner must stay clipped")
+
+            // Bottom-edge row (y = h - 2) must contain active progress fill on the left half
+            // (x = 30% of width) and subtle full-width track on the right half (x = 75% of width),
+            // both brighter than the background right above the bar (y = h - 8).
+            let yBar = h - 2
+            let yAbove = h - 8
+            let xLeft = Int(Double(w) * 0.30)
+            let xRight = Int(Double(w) * 0.75)
+            let leftBarLum = pixelBrightness(pixels, width: w, x: xLeft, y: yBar)
+            let leftAboveLum = pixelBrightness(pixels, width: w, x: xLeft, y: yAbove)
+            let rightBarLum = pixelBrightness(pixels, width: w, x: xRight, y: yBar)
+            let rightAboveLum = pixelBrightness(pixels, width: w, x: xRight, y: yAbove)
+
+            XCTAssertGreaterThan(leftBarLum, leftAboveLum + 0.35, "\(label) active progress bar must sit flush at absolute bottom edge")
+            XCTAssertGreaterThan(rightBarLum, rightAboveLum + 0.05, "\(label) subtle progress track must extend edge-to-edge on bottom")
+            XCTAssertGreaterThan(leftBarLum, rightBarLum + 0.25, "\(label) played 50% fill must stand out over remaining track")
+        }
+    }
+
+    func testStandaloneBitChordLogoRendersWithoutRoundedSquareBoxAcrossAllAppearances() throws {
+        for mode in [WidgetRenderingMode.fullColor, WidgetRenderingMode.accented] {
+            for scheme in [ColorScheme.light, ColorScheme.dark] {
+                let logoView = WidgetBrandLogo(size: 24, forcedRenderingMode: mode)
+                    .padding(4)
+                    .environment(\.colorScheme, scheme)
+                let renderer = ImageRenderer(content: logoView)
+                renderer.scale = 1
+                let cg = try XCTUnwrap(renderer.cgImage)
+                let pixels = try rgbaPixels(of: cg)
+                // Corners of the logo canvas must remain transparent (no rounded-square icon background).
+                let cornerAlpha = pixels[3]
+                XCTAssertEqual(cornerAlpha, 0, "Logo must be standalone glyph with no rounded-square background in \(mode)/\(scheme)")
+
+                var opaqueWhitePixels = 0
+                for idx in stride(from: 0, to: pixels.count, by: 4) {
+                    if pixels[idx + 3] > 200 && pixels[idx] > 200 && pixels[idx + 1] > 200 && pixels[idx + 2] > 200 {
+                        opaqueWhitePixels += 1
+                    }
+                }
+                XCTAssertGreaterThan(opaqueWhitePixels, 40, "Standalone white BitChord glyph must draw in \(mode)/\(scheme)")
+            }
+        }
+    }
+
+    func testWidgetLayoutMetricsAndMediumRecentTilesRemainIntact() {
+        XCTAssertGreaterThanOrEqual(WidgetLayoutMetrics.smallPlayButtonSize, 42)
+        XCTAssertGreaterThanOrEqual(WidgetLayoutMetrics.mediumPlayButtonSize, 40)
+        XCTAssertEqual(WidgetLayoutMetrics.progressBarHeight, 3)
+        XCTAssertEqual(WidgetLayoutMetrics.contentPadding, 14)
+
+        let snap = snapshot(playing: false)
+        assertRendered(
+            hostAndLayOut(
+                CompactWidgetView(snapshot: snap, art: SystemWidgetGallery.sampleArt, canvas: .inline, forcedRenderingMode: .fullColor)
+                    .environment(\.colorScheme, .light)
+                    .frame(width: 158, height: 158)
+            ),
+            "2x2 light appearance"
+        )
+        assertRendered(
+            hostAndLayOut(
+                CompactWidgetView(snapshot: snap, art: SystemWidgetGallery.sampleArt, canvas: .inline, forcedRenderingMode: .fullColor)
+                    .environment(\.colorScheme, .dark)
+                    .frame(width: 158, height: 158)
+            ),
+            "2x2 dark appearance"
+        )
+    }
+
+    private func rgbaPixels(of cgImage: CGImage) throws -> [UInt8] {
+        let w = cgImage.width
+        let h = cgImage.height
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let ctx = try XCTUnwrap(CGContext(
+            data: &bytes,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: w * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        ))
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return bytes
+    }
+
+    private func pixelBrightness(_ pixels: [UInt8], width: Int, x: Int, y: Int) -> Double {
+        let offset = (y * width + x) * 4
+        return (Double(pixels[offset]) + Double(pixels[offset + 1]) + Double(pixels[offset + 2])) / (3.0 * 255.0)
+    }
 }
 
 /// Stands in for the app's handler so the intents can be run without a player.

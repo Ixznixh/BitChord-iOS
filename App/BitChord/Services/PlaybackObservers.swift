@@ -394,7 +394,17 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
         self.player = player
         self.defaults = defaults
         self.reloadsWidgets = reloadsWidgets
-        if let existing = NowPlayingSnapshot.load(from: defaults) {
+        if var existing = NowPlayingSnapshot.load(from: defaults) {
+            if defaults === NowPlayingSnapshot.sharedDefaults,
+               let fileURL = existing.artworkFileURL,
+               let data = try? Data(contentsOf: fileURL),
+               let image = UIImage(data: data) {
+                let refreshed = Self.extractColors(from: image)
+                if existing.backgroundColors != refreshed {
+                    existing.backgroundColors = refreshed
+                    existing.save(to: defaults)
+                }
+            }
             lastWritten = existing
             lastArtworkURL = existing.artworkURL
             lastColors = existing.backgroundColors
@@ -662,11 +672,24 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     }
 
     /// Extracts rich, vibrant, contrast-safe dominant colors from `image` (matching Spotify's
-    /// adaptive widget cards) using explicit RGBA byte order and hue-saturation binning.
+    /// adaptive widget cards) by isolating chromatic hue clusters and clamping luminance for
+    /// white-text legibility while keeping truly grayscale covers neutral.
     nonisolated static func extractColors(from image: UIImage) -> WidgetPaletteColors {
-        let side = 24
-        guard let cgSource = image.cgImage,
-              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+        let side = 32
+        let cgSource: CGImage
+        if let direct = image.cgImage {
+            cgSource = direct
+        } else {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = false
+            let rendered = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
+                image.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+            }
+            guard let fallbackCG = rendered.cgImage else { return .fallback }
+            cgSource = fallbackCG
+        }
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(
                   data: nil,
                   width: side,
@@ -689,9 +712,10 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
             var g = 0.0
             var b = 0.0
         }
-        let bucketCount = 24
+        let bucketCount = 36
         var buckets = Array(repeating: Bucket(), count: bucketCount)
         var allR = 0.0, allG = 0.0, allB = 0.0, allCount = 0.0
+        var chromaticCount = 0
 
         for i in 0..<(side * side) {
             let off = i * 4
@@ -708,8 +732,9 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
             let delta = maxC - minC
             let v = maxC
             let s = maxC > 0 ? (delta / maxC) : 0
-            // Ignore crushed blacks and blown whites when scoring dominant hue clusters.
-            guard v >= 0.14, v <= 0.94 else { continue }
+            // Ignore crushed blacks, blown highlights, and near-grey desaturated pixels so neutral
+            // areas cannot wash out vibrant album colors.
+            guard v >= 0.14, v <= 0.96, s >= 0.18, delta >= 0.05 else { continue }
 
             var hue = 0.0
             if delta > 0.0001 {
@@ -720,49 +745,70 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
                 if hue < 0 { hue += 1.0 }
             }
             let idx = min(bucketCount - 1, max(0, Int(hue * Double(bucketCount))))
-            let weight = (0.10 + s * s * 3.0) * (1.0 - abs(v - 0.55) * 0.45)
+            let weight = pow(s, 1.5) * (0.40 + 0.60 * delta) * (1.0 - abs(v - 0.56) * 0.35)
             buckets[idx].weight += weight
             buckets[idx].r += r * weight
             buckets[idx].g += g * weight
             buckets[idx].b += b * weight
+            chromaticCount += 1
         }
 
-        let best = buckets.max { $0.weight < $1.weight }
-        var baseR: Double, baseG: Double, baseB: Double
-        if let best, best.weight > 0 {
-            baseR = best.r / best.weight
-            baseG = best.g / best.weight
-            baseB = best.b / best.weight
-        } else if allCount > 0 {
-            baseR = allR / allCount
-            baseG = allG / allCount
-            baseB = allB / allCount
-        } else {
-            return .fallback
+        let minimumChromaticPixels = max(6, Int(allCount * 0.02))
+        var bestBucketIndex: Int?
+        if chromaticCount >= minimumChromaticPixels {
+            var bestNeighborhoodScore = 0.0
+            for idx in 0..<bucketCount where buckets[idx].weight > 0 {
+                let prev = (idx - 1 + bucketCount) % bucketCount
+                let next = (idx + 1) % bucketCount
+                let score = buckets[idx].weight + 0.5 * (buckets[prev].weight + buckets[next].weight)
+                if score > bestNeighborhoodScore {
+                    bestNeighborhoodScore = score
+                    bestBucketIndex = idx
+                }
+            }
         }
 
-        // Convert winner to HSB so we preserve vivid chroma while bounding white-text luminance.
-        var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, alpha: CGFloat = 0
-        UIColor(red: baseR, green: baseG, blue: baseB, alpha: 1).getHue(&h, saturation: &s, brightness: &v, alpha: &alpha)
-        let richSat = s < 0.08 ? s : min(0.90, max(Double(s) * 1.15, 0.45))
-        let primaryBright = s < 0.08 ? 0.24 : min(0.56, max(Double(v) * 0.85, 0.36))
-        var pr: CGFloat = 0, pg: CGFloat = 0, pb: CGFloat = 0
-        UIColor(hue: h, saturation: richSat, brightness: primaryBright, alpha: 1).getRed(&pr, green: &pg, blue: &pb, alpha: &alpha)
+        if let winnerIdx = bestBucketIndex, buckets[winnerIdx].weight > 0 {
+            let best = buckets[winnerIdx]
+            let baseR = best.r / best.weight
+            let baseG = best.g / best.weight
+            let baseB = best.b / best.weight
 
-        let lum = 0.2126 * Double(pr) + 0.7152 * Double(pg) + 0.0722 * Double(pb)
-        let maxLum = 0.34
-        let clampScale = lum > maxLum ? (maxLum / lum) : 1.0
-        let finalPR = Double(pr) * clampScale
-        let finalPG = Double(pg) * clampScale
-        let finalPB = Double(pb) * clampScale
+            var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, alpha: CGFloat = 0
+            UIColor(red: baseR, green: baseG, blue: baseB, alpha: 1).getHue(&h, saturation: &s, brightness: &v, alpha: &alpha)
+            let richSat = min(0.94, max(Double(s) * 1.15, 0.64))
+            let primaryBright = min(0.64, max(Double(v) * 0.92, 0.42))
+            var pr: CGFloat = 0, pg: CGFloat = 0, pb: CGFloat = 0
+            UIColor(hue: h, saturation: richSat, brightness: primaryBright, alpha: 1).getRed(&pr, green: &pg, blue: &pb, alpha: &alpha)
 
+            let lum = 0.2126 * Double(pr) + 0.7152 * Double(pg) + 0.0722 * Double(pb)
+            let maxLum = 0.35
+            let clampScale = lum > maxLum ? (maxLum / lum) : 1.0
+            let finalPR = Double(pr) * clampScale
+            let finalPG = Double(pg) * clampScale
+            let finalPB = Double(pb) * clampScale
+
+            return WidgetPaletteColors(
+                primaryRed: finalPR,
+                primaryGreen: finalPG,
+                primaryBlue: finalPB,
+                secondaryRed: max(0.03, finalPR * 0.80),
+                secondaryGreen: max(0.03, finalPG * 0.80),
+                secondaryBlue: max(0.04, finalPB * 0.80)
+            )
+        }
+
+        guard allCount > 0 else { return .fallback }
+        let avgLum = (0.2126 * allR + 0.7152 * allG + 0.0722 * allB) / allCount
+        let neutral = min(0.28, max(0.16, avgLum * 0.65))
+        let secondaryNeutral = max(0.08, neutral * 0.78)
         return WidgetPaletteColors(
-            primaryRed: finalPR,
-            primaryGreen: finalPG,
-            primaryBlue: finalPB,
-            secondaryRed: max(0.05, finalPR * 0.68),
-            secondaryGreen: max(0.05, finalPG * 0.68),
-            secondaryBlue: max(0.06, finalPB * 0.68)
+            primaryRed: neutral,
+            primaryGreen: neutral,
+            primaryBlue: neutral,
+            secondaryRed: secondaryNeutral,
+            secondaryGreen: secondaryNeutral,
+            secondaryBlue: secondaryNeutral
         )
     }
 

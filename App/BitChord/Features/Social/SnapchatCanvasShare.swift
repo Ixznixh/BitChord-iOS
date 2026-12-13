@@ -3,8 +3,10 @@ import BitChordCore
 import Canvas
 import CoreGraphics
 import CoreImage
+import CoreMedia
 import CoreText
 import CoreVideo
+import Downloads
 import ImageIO
 import Observation
 import Photos
@@ -105,15 +107,247 @@ enum SnapchatAppStatus: Equatable, Sendable {
     case notInstalled
 }
 
+enum SnapchatCreativeKitReadiness: Equatable, Sendable {
+    case ready
+    case missingClientID
+    case notInstalled
+}
+
+struct SnapchatCreativeKitConfiguration: Equatable, Sendable {
+    let clientID: String?
+    let appDisplayName: String
+
+    var isConfigured: Bool {
+        guard let clientID else { return false }
+        return !clientID.isEmpty
+    }
+
+    static func resolved(bundle: Bundle = .main, clientIDOverride: String? = nil) -> SnapchatCreativeKitConfiguration {
+        let rawClientID = clientIDOverride ?? (bundle.object(forInfoDictionaryKey: "SCSDKClientId") as? String)
+        let sanitizedClientID = sanitizeClientID(rawClientID)
+        let displayName = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+            ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
+            ?? "BitChord"
+        return SnapchatCreativeKitConfiguration(clientID: sanitizedClientID, appDisplayName: displayName)
+    }
+
+    private static func sanitizeClientID(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              !trimmed.hasPrefix("$("),
+              !trimmed.hasPrefix("[") else {
+            return nil
+        }
+        return trimmed
+    }
+}
+
 @MainActor
 enum SnapchatAvailability {
     static let schemeURL = URL(string: "snapchat://")!
+    static let creativeKitPreviewBaseURL = URL(string: "snapchat://creativekit/preview/1")!
+    static let creativeKitCameraBaseURL = URL(string: "snapchat://creativekit/camera/1")!
 
-    /// Checks `LSApplicationQueriesSchemes` (`snapchat`) without fabricating a Creative Kit
-    /// client session when no Snapchat Developer application ID is registered.
+    /// Checks `LSApplicationQueriesSchemes` (`snapchat`).
     static func currentStatus(canOpenURL: ((URL) -> Bool)? = nil) -> SnapchatAppStatus {
         let check = canOpenURL ?? { UIApplication.shared.canOpenURL($0) }
         return check(schemeURL) ? .installed : .notInstalled
+    }
+
+    /// Evaluates whether native Creative Kit Lite handoff can run without fabricating credentials.
+    static func creativeKitReadiness(
+        configuration: SnapchatCreativeKitConfiguration = .resolved(),
+        canOpenURL: ((URL) -> Bool)? = nil
+    ) -> SnapchatCreativeKitReadiness {
+        guard currentStatus(canOpenURL: canOpenURL) == .installed else {
+            return .notInstalled
+        }
+        return configuration.isConfigured ? .ready : .missingClientID
+    }
+}
+
+/// Official Snapchat Creative Kit Lite keys documented at `github.com/Snapchat/creative-kit`.
+enum SnapchatCreativeKitKeys {
+    static let clientID = "com.snapchat.creativekit.clientID"
+    static let backgroundImage = "com.snapchat.creativekit.backgroundImage"
+    static let backgroundVideo = "com.snapchat.creativekit.backgroundVideo"
+    static let stickerImage = "com.snapchat.creativekit.stickerImage"
+    static let payloadMetadata = "com.snapchat.creativekit.payloadMetadata"
+    static let appName = "com.snapchat.creativekit.appName"
+    static let captionText = "com.snapchat.creativekit.captionText"
+}
+
+enum SnapchatShareDestination: String, Sendable {
+    case preview = "snapchat://creativekit/preview/1"
+    case camera = "snapchat://creativekit/camera/1"
+}
+
+enum SnapchatNativeShareError: LocalizedError, Equatable, Sendable {
+    case snapchatNotInstalled
+    case missingClientID
+    case unreadableArtifact
+    case mediaExceedsLimit(maxBytes: Int)
+    case invalidDeepLink
+    case handoffRejected
+
+    var errorDescription: String? {
+        switch self {
+        case .snapchatNotInstalled:
+            return "Snapchat is not installed."
+        case .missingClientID:
+            return "Snap Kit Client ID (SCSDKClientId) is not configured."
+        case .unreadableArtifact:
+            return "Could not read exported Canvas media."
+        case .mediaExceedsLimit(let maxBytes):
+            return "Exported Canvas media exceeds Snapchat's \(maxBytes / (1024 * 1024)) MB limit."
+        case .invalidDeepLink:
+            return "Invalid Snapchat Creative Kit URL."
+        case .handoffRejected:
+            return "Snapchat rejected or cancelled the handoff."
+        }
+    }
+}
+
+enum SnapchatShareDispatchResult: Equatable, Sendable {
+    case openedSnapchatPreview
+    case failed(SnapchatNativeShareError)
+}
+
+protocol SnapchatPasteboardWriting {
+    func setItems(_ items: [[String: Any]], expirationDate: Date) -> Int
+}
+
+struct SystemSnapchatPasteboardWriter: SnapchatPasteboardWriting {
+    func setItems(_ items: [[String: Any]], expirationDate: Date) -> Int {
+        UIPasteboard.general.setItems(items, options: [.expirationDate: expirationDate])
+        return UIPasteboard.general.changeCount
+    }
+}
+
+struct SnapchatCreativeKitRequest {
+    let pasteboardPayload: [String: Any]
+    let expirationDate: Date
+    let destinationURL: URL
+}
+
+/// Official code-only Creative Kit Lite dispatcher (`UIPasteboard` + `snapchat://creativekit/preview/1`).
+@MainActor
+enum SnapchatCreativeKitSharer {
+    /// Creative Kit documented 300 MB media payload cap.
+    static let maxMediaBytes = 300 * 1024 * 1024
+    static let maxCaptionLength = 250
+    static let pasteboardLifetimeSeconds: TimeInterval = 5 * 60
+
+    static func buildCaption(title: String, artist: String) -> String {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedArtist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw: String
+        if !trimmedTitle.isEmpty, !trimmedArtist.isEmpty {
+            raw = "\(trimmedTitle) — \(trimmedArtist)"
+        } else if !trimmedTitle.isEmpty {
+            raw = trimmedTitle
+        } else {
+            raw = "BitChord"
+        }
+        return String(raw.prefix(maxCaptionLength))
+    }
+
+    static func prepareRequest(
+        artifact: SnapchatShareArtifact,
+        caption: String?,
+        configuration: SnapchatCreativeKitConfiguration = .resolved(),
+        destination: SnapchatShareDestination = .preview,
+        now: Date = Date(),
+        pasteboard: any SnapchatPasteboardWriting = SystemSnapchatPasteboardWriter()
+    ) throws -> SnapchatCreativeKitRequest {
+        guard let clientID = configuration.clientID, !clientID.isEmpty else {
+            throw SnapchatNativeShareError.missingClientID
+        }
+        guard let mediaData = try? Data(contentsOf: artifact.fileURL, options: .uncached),
+              !mediaData.isEmpty else {
+            throw SnapchatNativeShareError.unreadableArtifact
+        }
+        guard mediaData.count <= maxMediaBytes else {
+            throw SnapchatNativeShareError.mediaExceedsLimit(maxBytes: maxMediaBytes)
+        }
+
+        var payload: [String: Any] = [
+            SnapchatCreativeKitKeys.clientID: clientID,
+            SnapchatCreativeKitKeys.appName: configuration.appDisplayName,
+        ]
+        if artifact.isAnimatedCanvas {
+            payload[SnapchatCreativeKitKeys.backgroundVideo] = mediaData
+        } else {
+            payload[SnapchatCreativeKitKeys.backgroundImage] = mediaData
+        }
+        if let caption {
+            let trimmed = String(caption.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxCaptionLength))
+            if !trimmed.isEmpty {
+                payload[SnapchatCreativeKitKeys.captionText] = trimmed
+            }
+        }
+
+        let expiration = now.addingTimeInterval(pasteboardLifetimeSeconds)
+        let changeCount = pasteboard.setItems([payload], expirationDate: expiration)
+
+        guard var components = URLComponents(string: destination.rawValue) else {
+            throw SnapchatNativeShareError.invalidDeepLink
+        }
+        components.queryItems = [
+            URLQueryItem(name: "checkcount", value: String(changeCount)),
+            URLQueryItem(name: "clientId", value: clientID),
+            URLQueryItem(name: "appDisplayName", value: configuration.appDisplayName),
+        ]
+        guard let finalURL = components.url else {
+            throw SnapchatNativeShareError.invalidDeepLink
+        }
+        return SnapchatCreativeKitRequest(
+            pasteboardPayload: payload,
+            expirationDate: expiration,
+            destinationURL: finalURL
+        )
+    }
+
+    static func share(
+        artifact: SnapchatShareArtifact,
+        caption: String?,
+        configuration: SnapchatCreativeKitConfiguration = .resolved(),
+        destination: SnapchatShareDestination = .preview,
+        canOpenURL: ((URL) -> Bool)? = nil,
+        openURL: ((URL) async -> Bool)? = nil,
+        pasteboard: any SnapchatPasteboardWriting = SystemSnapchatPasteboardWriter()
+    ) async -> SnapchatShareDispatchResult {
+        let canOpen = canOpenURL ?? { UIApplication.shared.canOpenURL($0) }
+        guard let baseURL = URL(string: destination.rawValue),
+              canOpen(SnapchatAvailability.schemeURL),
+              canOpen(baseURL) else {
+            return .failed(.snapchatNotInstalled)
+        }
+
+        let request: SnapchatCreativeKitRequest
+        do {
+            request = try prepareRequest(
+                artifact: artifact,
+                caption: caption,
+                configuration: configuration,
+                destination: destination,
+                pasteboard: pasteboard
+            )
+        } catch let error as SnapchatNativeShareError {
+            return .failed(error)
+        } catch {
+            return .failed(.unreadableArtifact)
+        }
+
+        let opener = openURL ?? { url in
+            await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                UIApplication.shared.open(url, options: [:]) { success in
+                    continuation.resume(returning: success)
+                }
+            }
+        }
+        let opened = await opener(request.destinationURL)
+        return opened ? .openedSnapchatPreview : .failed(.handoffRejected)
     }
 }
 
@@ -141,20 +375,78 @@ struct SnapchatShareRow: View {
     }
 }
 
-// MARK: - 9:16 Composition & Canvas Exporter
+// MARK: - Audio Export Policy & 9:16 Composition
+
+enum SnapchatAudioExportRestrictionReason: Equatable, Sendable {
+    case streamingSourceNotExportable
+    case drmProtected
+    case unreadableOrMissingAudio
+}
+
+enum SnapchatAudioExportAuthorization: Equatable, Sendable {
+    case permitted(audioURL: URL, startTimeSeconds: Double)
+    case restricted(SnapchatAudioExportRestrictionReason)
+}
+
+struct SnapchatAudioSource: Equatable, Sendable {
+    let url: URL
+    let startTimeSeconds: Double
+    let exportPermitted: Bool
+
+    init(url: URL, startTimeSeconds: Double = 0, exportPermitted: Bool) {
+        self.url = url
+        self.startTimeSeconds = startTimeSeconds
+        self.exportPermitted = exportPermitted
+    }
+}
+
+enum SnapchatCanvasAudioStatus: Equatable, Sendable {
+    case includedAAC(durationSeconds: Double)
+    case silentFallback(SnapchatAudioExportRestrictionReason)
+    case staticCard
+}
+
+/// Evaluates whether a track's audio source explicitly permits export & redistribution
+/// without capturing system audio, bypassing DRM, or extracting restricted streams.
+enum SnapchatAudioExportPolicy {
+    nonisolated static func evaluate(
+        song: Song,
+        localOrigin: LocalTrackOrigin?,
+        preferredStartSeconds: Double = 0,
+        fileExists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
+    ) -> SnapchatAudioExportAuthorization {
+        let isUserImported = localOrigin == .imported || (localOrigin == nil && LocalMusicImporter.isImportedID(song.videoId))
+        guard isUserImported else {
+            return .restricted(.streamingSourceNotExportable)
+        }
+        guard let localURL = PlaybackSourceFactory.localFileURL(of: song), fileExists(localURL) else {
+            return .restricted(.unreadableOrMissingAudio)
+        }
+        return .permitted(audioURL: localURL, startTimeSeconds: max(0, preferredStartSeconds))
+    }
+}
 
 struct SnapchatShareArtifact: Sendable {
     let fileURL: URL
     let previewImage: UIImage
     let isAnimatedCanvas: Bool
     let durationSeconds: Double?
+    let audioStatus: SnapchatCanvasAudioStatus
+
+    var hasAudioTrack: Bool {
+        if case .includedAAC = audioStatus { return true }
+        return false
+    }
 }
 
-enum SnapchatCanvasExportError: Error {
+enum SnapchatCanvasExportError: Error, Equatable {
     case unreadableVideoTrack
+    case unreadableAudioTrack
+    case drmProtected
     case writerFailed
     case pixelBufferUnavailable
     case encodingFailed
+    case audioCompositionFailed
 }
 
 /// Exports 1080 × 1920 (9:16) Spotify-style song cards and muted looping Canvas MP4 clips.
@@ -322,18 +614,21 @@ enum SnapchatCanvasExporter {
             fileURL: outputURL,
             previewImage: card,
             isAnimatedCanvas: false,
-            durationSeconds: nil
+            durationSeconds: nil,
+            audioStatus: .staticCard
         )
     }
 
-    /// Composites a muted 9:16 H.264 `.mp4` over a local Canvas clip, adding safe-area track
-    /// metadata and subtle BitChord branding.
+    /// Composites a portrait 9:16 H.264 `.mp4` over a local Canvas clip, optionally muxing a
+    /// synchronized AAC audio excerpt when the source explicitly permits audio export.
     nonisolated static func exportCanvasVideo(
         clipURL: URL,
         title: String,
         artist: String,
         artwork: UIImage?,
         colors: WidgetPaletteColors,
+        audioSource: SnapchatAudioSource? = nil,
+        silentFallbackReason: SnapchatAudioExportRestrictionReason = .streamingSourceNotExportable,
         size: CGSize = targetSize,
         maxDurationSeconds: Double = defaultMaxDurationSeconds,
         fps: Int32 = defaultFPS
@@ -354,20 +649,23 @@ enum SnapchatCanvasExporter {
         let orientation = cgOrientation(from: preferredTransform)
         let rawDuration = try await asset.load(.duration).seconds
         let sourceDuration = rawDuration.isFinite && rawDuration > 0.1 ? rawDuration : maxDurationSeconds
+        let targetDuration = maxDurationSeconds > 0 ? maxDurationSeconds : sourceDuration
+        let totalFrames = max(1, Int((targetDuration * Double(fps)).rounded()))
 
-        // Keep natural duration for typical 3–8s Canvas clips; loop very short clips up to 4s
-        // while always honoring `maxDurationSeconds`.
-        let targetDuration: Double
-        if sourceDuration >= maxDurationSeconds {
-            targetDuration = maxDurationSeconds
-        } else if sourceDuration >= 3.0 {
-            targetDuration = sourceDuration
+        let preparedAudio: PreparedAudioPipeline?
+        let audioStatus: SnapchatCanvasAudioStatus
+        if let audioSource, audioSource.exportPermitted {
+            let pipeline = try await prepareAudioPipeline(
+                audioSource: audioSource,
+                targetDuration: targetDuration
+            )
+            preparedAudio = pipeline
+            audioStatus = .includedAAC(durationSeconds: pipeline.excerptDuration)
         } else {
-            let loops = ceil(min(4.0, maxDurationSeconds) / sourceDuration)
-            targetDuration = min(maxDurationSeconds, sourceDuration * max(1.0, loops))
+            preparedAudio = nil
+            audioStatus = .silentFallback(silentFallbackReason)
         }
 
-        let totalFrames = max(1, Int((targetDuration * Double(fps)).rounded()))
         let outputURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("bitchord-snapchat-\(UUID().uuidString)")
             .appendingPathExtension("mp4")
@@ -379,8 +677,8 @@ enum SnapchatCanvasExporter {
                 AVVideoWidthKey: Int(normalizedSize.width),
                 AVVideoHeightKey: Int(normalizedSize.height),
             ]
-            let input = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
-            input.expectsMediaDataInRealTime = false
+            let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+            videoInput.expectsMediaDataInRealTime = false
 
             let pixelAttrs: [String: Any] = [
                 kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA),
@@ -388,10 +686,36 @@ enum SnapchatCanvasExporter {
                 kCVPixelBufferHeightKey as String: Int(normalizedSize.height),
             ]
             let adaptor = AVAssetWriterInputPixelBufferAdaptor(
-                assetWriterInput: input,
+                assetWriterInput: videoInput,
                 sourcePixelBufferAttributes: pixelAttrs
             )
-            writer.add(input)
+            guard writer.canAdd(videoInput) else {
+                throw SnapchatCanvasExportError.writerFailed
+            }
+            writer.add(videoInput)
+
+            var audioPump: CanvasAudioPump?
+            if let preparedAudio {
+                let aacSettings: [String: Any] = [
+                    AVFormatIDKey: kAudioFormatMPEG4AAC,
+                    AVSampleRateKey: Double(PreparedAudioPipeline.sampleRate),
+                    AVNumberOfChannelsKey: PreparedAudioPipeline.channelCount,
+                    AVEncoderBitRateKey: 192_000,
+                ]
+                let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: aacSettings)
+                audioInput.expectsMediaDataInRealTime = false
+                guard writer.canAdd(audioInput) else {
+                    throw SnapchatCanvasExportError.audioCompositionFailed
+                }
+                writer.add(audioInput)
+                audioPump = CanvasAudioPump(
+                    reader: preparedAudio.reader,
+                    output: preparedAudio.output,
+                    input: audioInput,
+                    sampleRate: PreparedAudioPipeline.sampleRate
+                )
+            }
+
             guard writer.startWriting() else {
                 throw writer.error ?? SnapchatCanvasExportError.writerFailed
             }
@@ -404,107 +728,33 @@ enum SnapchatCanvasExporter {
                 colors: colors,
                 size: normalizedSize
             )
-            let overlayCG = overlayImage.cgImage
-            guard let overlayCG else {
+            guard let overlayCG = overlayImage.cgImage else {
                 throw SnapchatCanvasExportError.encodingFailed
             }
-            let overlayCI = CIImage(cgImage: overlayCG)
-            let ciContext = CIContext(options: [.useSoftwareRenderer: false])
-            let sRGBSpace = makeColorSpace()
 
-            var reader = try makeVideoReader(asset: asset, track: sourceTrack)
-            var currentFrameImage: CIImage?
-            var currentSampleTime: Double = -1.0
-            var nextSampleBuffer = reader.output.copyNextSampleBuffer()
-            var nextSampleImage: CIImage? = nextSampleBuffer.flatMap(imageFromSample).map { $0.oriented(orientation) }
-            var nextSampleTime: Double = nextSampleBuffer.map { CMSampleBufferGetPresentationTimeStamp($0).seconds } ?? .infinity
-            var previewImage: UIImage?
-            var previousLoopCycle = 0
+            let videoPump = CanvasVideoPump(
+                asset: asset,
+                sourceTrack: sourceTrack,
+                orientation: orientation,
+                sourceDuration: sourceDuration,
+                totalFrames: totalFrames,
+                fps: fps,
+                normalizedSize: normalizedSize,
+                overlayCG: overlayCG,
+                videoInput: videoInput,
+                adaptor: adaptor
+            )
 
-            for frameIndex in 0..<totalFrames {
-                try Task.checkCancellation()
-
-                while !input.isReadyForMoreMediaData {
-                    try Task.checkCancellation()
-                    try await Task.sleep(for: .milliseconds(5))
-                }
-
-                let targetTime = Double(frameIndex) / Double(fps)
-                let loopCycle = Int(floor(targetTime / sourceDuration))
-                let cycleTime = targetTime - Double(loopCycle) * sourceDuration
-
-                if loopCycle != previousLoopCycle {
-                    previousLoopCycle = loopCycle
-                    reader.reader.cancelReading()
-                    reader = try makeVideoReader(asset: asset, track: sourceTrack)
-                    currentFrameImage = nil
-                    currentSampleTime = -1.0
-                    nextSampleBuffer = reader.output.copyNextSampleBuffer()
-                    nextSampleImage = nextSampleBuffer.flatMap(imageFromSample).map { $0.oriented(orientation) }
-                    nextSampleTime = nextSampleBuffer.map { CMSampleBufferGetPresentationTimeStamp($0).seconds } ?? .infinity
-                }
-
-                while nextSampleTime <= cycleTime + 0.002 {
-                    if let nextImg = nextSampleImage {
-                        currentFrameImage = nextImg
-                        currentSampleTime = nextSampleTime
-                    }
-                    nextSampleBuffer = reader.output.copyNextSampleBuffer()
-                    if let buf = nextSampleBuffer {
-                        nextSampleImage = imageFromSample(buf)?.oriented(orientation)
-                        nextSampleTime = CMSampleBufferGetPresentationTimeStamp(buf).seconds
-                    } else {
-                        nextSampleImage = nil
-                        nextSampleTime = .infinity
-                        break
-                    }
-                }
-                if currentFrameImage == nil, let nextImg = nextSampleImage {
-                    currentFrameImage = nextImg
-                    currentSampleTime = nextSampleTime
-                }
-                _ = currentSampleTime
-
-                guard let pool = adaptor.pixelBufferPool else {
-                    throw SnapchatCanvasExportError.pixelBufferUnavailable
-                }
-                var maybeBuffer: CVPixelBuffer?
-                CVPixelBufferPoolCreatePixelBuffer(nil, pool, &maybeBuffer)
-                guard let destBuffer = maybeBuffer else {
-                    throw SnapchatCanvasExportError.pixelBufferUnavailable
-                }
-
-                let frameSaved: UIImage? = autoreleasepool {
-                    let composite: CIImage
-                    if let videoFrame = currentFrameImage {
-                        let bg = aspectFill(videoFrame, into: normalizedSize)
-                        composite = overlayCI.composited(over: bg)
-                    } else {
-                        composite = overlayCI
-                    }
-
-                    ciContext.render(
-                        composite,
-                        to: destBuffer,
-                        bounds: CGRect(origin: .zero, size: normalizedSize),
-                        colorSpace: sRGBSpace
-                    )
-
-                    if frameIndex == 0, let cg = ciContext.createCGImage(composite, from: CGRect(origin: .zero, size: normalizedSize)) {
-                        return UIImage(cgImage: cg)
-                    }
-                    return nil
-                }
-                if previewImage == nil { previewImage = frameSaved }
-
-                let pts = CMTime(value: CMTimeValue(frameIndex), timescale: fps)
-                if !adaptor.append(destBuffer, withPresentationTime: pts) {
-                    throw writer.error ?? SnapchatCanvasExportError.encodingFailed
-                }
+            let previewImage: UIImage?
+            if let audioPump {
+                async let videoResult = videoPump.run(on: DispatchQueue(label: "com.music.bitchord.snapchat.video"))
+                async let audioResult: Void = audioPump.run(on: DispatchQueue(label: "com.music.bitchord.snapchat.audio"))
+                let (renderedPreview, _) = try await (videoResult, audioResult)
+                previewImage = renderedPreview
+            } else {
+                previewImage = try await videoPump.run(on: DispatchQueue(label: "com.music.bitchord.snapchat.video"))
             }
 
-            reader.reader.cancelReading()
-            input.markAsFinished()
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 writer.finishWriting { continuation.resume() }
             }
@@ -512,6 +762,12 @@ enum SnapchatCanvasExporter {
                 throw error
             }
             try Task.checkCancellation()
+
+            try await verifyExportedVideo(
+                at: outputURL,
+                expectedSize: normalizedSize,
+                expectsAudio: preparedAudio != nil
+            )
 
             let finalPreview = previewImage ?? renderStaticCard(
                 title: title,
@@ -524,11 +780,437 @@ enum SnapchatCanvasExporter {
                 fileURL: outputURL,
                 previewImage: finalPreview,
                 isAnimatedCanvas: true,
-                durationSeconds: targetDuration
+                durationSeconds: targetDuration,
+                audioStatus: audioStatus
             )
         } catch {
+            preparedAudio?.reader.cancelReading()
             cleanup(url: outputURL)
             throw error
+        }
+    }
+
+    // MARK: - Audio Composition & Validation
+
+    private struct PreparedAudioPipeline {
+        static let sampleRate: Int32 = 44_100
+        static let channelCount: Int = 2
+
+        let reader: AVAssetReader
+        let output: AVAssetReaderAudioMixOutput
+        let excerptDuration: Double
+    }
+
+    private nonisolated static func prepareAudioPipeline(
+        audioSource: SnapchatAudioSource,
+        targetDuration: Double
+    ) async throws -> PreparedAudioPipeline {
+        let audioAsset = AVURLAsset(url: audioSource.url)
+        let isProtected = try await audioAsset.load(.hasProtectedContent)
+        guard !isProtected else {
+            throw SnapchatCanvasExportError.drmProtected
+        }
+
+        let audioTracks = try await audioAsset.loadTracks(withMediaType: .audio)
+        guard let audioTrack = audioTracks.first else {
+            throw SnapchatCanvasExportError.unreadableAudioTrack
+        }
+
+        let rawDuration = try await audioAsset.load(.duration).seconds
+        guard rawDuration.isFinite, rawDuration > 0.05 else {
+            throw SnapchatCanvasExportError.unreadableAudioTrack
+        }
+
+        let excerptDuration = min(targetDuration, rawDuration)
+        let maxStart = max(0.0, rawDuration - excerptDuration)
+        let clampedStart = min(max(0.0, audioSource.startTimeSeconds), maxStart)
+        let timescale = PreparedAudioPipeline.sampleRate
+        let startTime = CMTime(seconds: clampedStart, preferredTimescale: timescale)
+        let durationTime = CMTime(seconds: excerptDuration, preferredTimescale: timescale)
+        let timeRange = CMTimeRange(start: startTime, duration: durationTime)
+
+        let reader = try AVAssetReader(asset: audioAsset)
+        reader.timeRange = timeRange
+
+        let pcmSettings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: Double(PreparedAudioPipeline.sampleRate),
+            AVNumberOfChannelsKey: PreparedAudioPipeline.channelCount,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+        ]
+        let output = AVAssetReaderAudioMixOutput(audioTracks: [audioTrack], audioSettings: pcmSettings)
+        output.alwaysCopiesSampleData = false
+
+        let mix = AVMutableAudioMix()
+        let params = AVMutableAudioMixInputParameters(track: audioTrack)
+        if excerptDuration > 0.6 {
+            let fadeInEnd = CMTimeAdd(timeRange.start, CMTime(seconds: 0.25, preferredTimescale: timescale))
+            params.setVolumeRamp(fromStartVolume: 0.0, toEndVolume: 1.0, timeRange: CMTimeRange(start: timeRange.start, end: fadeInEnd))
+        }
+        if excerptDuration > 1.0 {
+            let fadeOutDur = CMTime(seconds: 0.40, preferredTimescale: timescale)
+            let fadeOutStart = CMTimeSubtract(timeRange.end, fadeOutDur)
+            params.setVolumeRamp(fromStartVolume: 1.0, toEndVolume: 0.0, timeRange: CMTimeRange(start: fadeOutStart, end: timeRange.end))
+        }
+        mix.inputParameters = [params]
+        output.audioMix = mix
+
+        guard reader.canAdd(output) else {
+            throw SnapchatCanvasExportError.audioCompositionFailed
+        }
+        reader.add(output)
+        guard reader.startReading() else {
+            throw reader.error ?? SnapchatCanvasExportError.unreadableAudioTrack
+        }
+
+        return PreparedAudioPipeline(reader: reader, output: output, excerptDuration: excerptDuration)
+    }
+
+    private nonisolated static func verifyExportedVideo(
+        at url: URL,
+        expectedSize: CGSize,
+        expectsAudio: Bool
+    ) async throws {
+        let exportedAsset = AVURLAsset(url: url)
+        let videoTracks = try await exportedAsset.loadTracks(withMediaType: .video)
+        guard let videoTrack = videoTracks.first else {
+            throw SnapchatCanvasExportError.encodingFailed
+        }
+        let naturalSize = try await videoTrack.load(.naturalSize)
+        guard abs(naturalSize.width - expectedSize.width) < 1,
+              abs(naturalSize.height - expectedSize.height) < 1 else {
+            throw SnapchatCanvasExportError.encodingFailed
+        }
+        let duration = try await exportedAsset.load(.duration).seconds
+        guard duration.isFinite, duration > 0.1 else {
+            throw SnapchatCanvasExportError.encodingFailed
+        }
+
+        if expectsAudio {
+            let audioTracks = try await exportedAsset.loadTracks(withMediaType: .audio)
+            guard let audioTrack = audioTracks.first else {
+                throw SnapchatCanvasExportError.audioCompositionFailed
+            }
+            let audioTimeRange = try await audioTrack.load(.timeRange)
+            let sampleBytes = try await audioTrack.load(.totalSampleDataLength)
+            guard audioTimeRange.duration.seconds > 0.05, sampleBytes > 0 else {
+                throw SnapchatCanvasExportError.audioCompositionFailed
+            }
+        }
+    }
+
+    private final class CanvasVideoPump: @unchecked Sendable {
+        private let asset: AVURLAsset
+        private let sourceTrack: AVAssetTrack
+        private let orientation: CGImagePropertyOrientation
+        private let sourceDuration: Double
+        private let totalFrames: Int
+        private let fps: Int32
+        private let normalizedSize: CGSize
+        private let overlayCG: CGImage
+        private let videoInput: AVAssetWriterInput
+        private let adaptor: AVAssetWriterInputPixelBufferAdaptor
+
+        private let lock = NSLock()
+        private var cancelled = false
+        private var finished = false
+        private var reader: (reader: AVAssetReader, output: AVAssetReaderTrackOutput)?
+
+        init(
+            asset: AVURLAsset,
+            sourceTrack: AVAssetTrack,
+            orientation: CGImagePropertyOrientation,
+            sourceDuration: Double,
+            totalFrames: Int,
+            fps: Int32,
+            normalizedSize: CGSize,
+            overlayCG: CGImage,
+            videoInput: AVAssetWriterInput,
+            adaptor: AVAssetWriterInputPixelBufferAdaptor
+        ) {
+            self.asset = asset
+            self.sourceTrack = sourceTrack
+            self.orientation = orientation
+            self.sourceDuration = sourceDuration
+            self.totalFrames = totalFrames
+            self.fps = fps
+            self.normalizedSize = normalizedSize
+            self.overlayCG = overlayCG
+            self.videoInput = videoInput
+            self.adaptor = adaptor
+        }
+
+        func cancel() {
+            lock.withLock {
+                cancelled = true
+                reader?.reader.cancelReading()
+            }
+        }
+
+        func run(on queue: DispatchQueue) async throws -> UIImage? {
+            try Task.checkCancellation()
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<UIImage?, Error>) in
+                    start(on: queue) { result in
+                        continuation.resume(with: result)
+                    }
+                }
+            } onCancel: {
+                self.cancel()
+            }
+        }
+
+        private func start(on queue: DispatchQueue, completion: @escaping @Sendable (Result<UIImage?, Error>) -> Void) {
+            let initialReader: (reader: AVAssetReader, output: AVAssetReaderTrackOutput)
+            do {
+                initialReader = try SnapchatCanvasExporter.makeVideoReader(asset: asset, track: sourceTrack)
+            } catch {
+                videoInput.markAsFinished()
+                completion(.failure(error))
+                return
+            }
+
+            lock.withLock { self.reader = initialReader }
+            let overlayCI = CIImage(cgImage: overlayCG)
+            let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+            let sRGBSpace = SnapchatCanvasExporter.makeColorSpace()
+
+            var activeReader = initialReader
+            var currentFrameImage: CIImage?
+            var nextSampleBuffer = activeReader.output.copyNextSampleBuffer()
+            var nextSampleImage: CIImage? = nextSampleBuffer.flatMap(SnapchatCanvasExporter.imageFromSample).map { $0.oriented(orientation) }
+            var nextSampleTime: Double = nextSampleBuffer.map { CMSampleBufferGetPresentationTimeStamp($0).seconds } ?? .infinity
+            var previewImage: UIImage?
+            var previousLoopCycle = 0
+            var frameIndex = 0
+
+            let finish: @Sendable (Result<UIImage?, Error>) -> Void = { result in
+                let shouldComplete = self.lock.withLock { () -> Bool in
+                    guard !self.finished else { return false }
+                    self.finished = true
+                    self.reader?.reader.cancelReading()
+                    self.reader = nil
+                    return true
+                }
+                guard shouldComplete else { return }
+                self.videoInput.markAsFinished()
+                completion(result)
+            }
+
+            videoInput.requestMediaDataWhenReady(on: queue) {
+                while self.videoInput.isReadyForMoreMediaData {
+                    if self.lock.withLock({ self.cancelled }) {
+                        finish(.failure(CancellationError()))
+                        return
+                    }
+                    if frameIndex >= self.totalFrames {
+                        finish(.success(previewImage))
+                        return
+                    }
+
+                    let targetTime = Double(frameIndex) / Double(self.fps)
+                    let loopCycle = Int(floor(targetTime / self.sourceDuration))
+                    let cycleTime = targetTime - Double(loopCycle) * self.sourceDuration
+
+                    if loopCycle != previousLoopCycle {
+                        previousLoopCycle = loopCycle
+                        activeReader.reader.cancelReading()
+                        do {
+                            activeReader = try SnapchatCanvasExporter.makeVideoReader(asset: self.asset, track: self.sourceTrack)
+                        } catch {
+                            finish(.failure(error))
+                            return
+                        }
+                        self.lock.withLock { self.reader = activeReader }
+                        currentFrameImage = nil
+                        nextSampleBuffer = activeReader.output.copyNextSampleBuffer()
+                        nextSampleImage = nextSampleBuffer.flatMap(SnapchatCanvasExporter.imageFromSample).map { $0.oriented(self.orientation) }
+                        nextSampleTime = nextSampleBuffer.map { CMSampleBufferGetPresentationTimeStamp($0).seconds } ?? .infinity
+                    }
+
+                    while nextSampleTime <= cycleTime + 0.002 {
+                        if let nextImg = nextSampleImage {
+                            currentFrameImage = nextImg
+                        }
+                        nextSampleBuffer = activeReader.output.copyNextSampleBuffer()
+                        if let buf = nextSampleBuffer {
+                            nextSampleImage = SnapchatCanvasExporter.imageFromSample(buf)?.oriented(self.orientation)
+                            nextSampleTime = CMSampleBufferGetPresentationTimeStamp(buf).seconds
+                        } else {
+                            nextSampleImage = nil
+                            nextSampleTime = .infinity
+                            break
+                        }
+                    }
+                    if currentFrameImage == nil, let nextImg = nextSampleImage {
+                        currentFrameImage = nextImg
+                    }
+
+                    guard let pool = self.adaptor.pixelBufferPool else {
+                        finish(.failure(SnapchatCanvasExportError.pixelBufferUnavailable))
+                        return
+                    }
+                    var maybeBuffer: CVPixelBuffer?
+                    CVPixelBufferPoolCreatePixelBuffer(nil, pool, &maybeBuffer)
+                    guard let destBuffer = maybeBuffer else {
+                        finish(.failure(SnapchatCanvasExportError.pixelBufferUnavailable))
+                        return
+                    }
+
+                    let currentIdx = frameIndex
+                    let frameSaved: UIImage? = autoreleasepool {
+                        let composite: CIImage
+                        if let videoFrame = currentFrameImage {
+                            let bg = SnapchatCanvasExporter.aspectFill(videoFrame, into: self.normalizedSize)
+                            composite = overlayCI.composited(over: bg)
+                        } else {
+                            composite = overlayCI
+                        }
+                        ciContext.render(
+                            composite,
+                            to: destBuffer,
+                            bounds: CGRect(origin: .zero, size: self.normalizedSize),
+                            colorSpace: sRGBSpace
+                        )
+                        if currentIdx == 0, let cg = ciContext.createCGImage(composite, from: CGRect(origin: .zero, size: self.normalizedSize)) {
+                            return UIImage(cgImage: cg)
+                        }
+                        return nil
+                    }
+                    if previewImage == nil { previewImage = frameSaved }
+
+                    let pts = CMTime(value: CMTimeValue(frameIndex), timescale: self.fps)
+                    if !self.adaptor.append(destBuffer, withPresentationTime: pts) {
+                        finish(.failure(SnapchatCanvasExportError.encodingFailed))
+                        return
+                    }
+                    frameIndex += 1
+                }
+            }
+        }
+    }
+
+    private final class CanvasAudioPump: @unchecked Sendable {
+        private let reader: AVAssetReader
+        private let output: AVAssetReaderAudioMixOutput
+        private let input: AVAssetWriterInput
+        private let sampleRate: Int32
+
+        private let lock = NSLock()
+        private var cancelled = false
+        private var finished = false
+
+        init(
+            reader: AVAssetReader,
+            output: AVAssetReaderAudioMixOutput,
+            input: AVAssetWriterInput,
+            sampleRate: Int32
+        ) {
+            self.reader = reader
+            self.output = output
+            self.input = input
+            self.sampleRate = sampleRate
+        }
+
+        func cancel() {
+            lock.withLock {
+                cancelled = true
+                reader.cancelReading()
+            }
+        }
+
+        func run(on queue: DispatchQueue) async throws {
+            try Task.checkCancellation()
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    start(on: queue) { result in
+                        continuation.resume(with: result)
+                    }
+                }
+            } onCancel: {
+                self.cancel()
+            }
+        }
+
+        private func start(on queue: DispatchQueue, completion: @escaping @Sendable (Result<Void, Error>) -> Void) {
+            var writtenSamples: Int64 = 0
+
+            let finish: @Sendable (Result<Void, Error>) -> Void = { result in
+                let shouldComplete = self.lock.withLock { () -> Bool in
+                    guard !self.finished else { return false }
+                    self.finished = true
+                    self.reader.cancelReading()
+                    return true
+                }
+                guard shouldComplete else { return }
+                self.input.markAsFinished()
+                completion(result)
+            }
+
+            input.requestMediaDataWhenReady(on: queue) {
+                while self.input.isReadyForMoreMediaData {
+                    if self.lock.withLock({ self.cancelled }) {
+                        finish(.failure(CancellationError()))
+                        return
+                    }
+
+                    guard let sample = self.output.copyNextSampleBuffer() else {
+                        if self.reader.status == .failed {
+                            finish(.failure(self.reader.error ?? SnapchatCanvasExportError.audioCompositionFailed))
+                        } else if writtenSamples == 0 {
+                            finish(.failure(SnapchatCanvasExportError.audioCompositionFailed))
+                        } else {
+                            finish(.success(()))
+                        }
+                        return
+                    }
+
+                    let sampleCount = Int64(CMSampleBufferGetNumSamples(sample))
+                    guard sampleCount > 0 else { continue }
+
+                    let rebasedPTS = CMTime(value: writtenSamples, timescale: self.sampleRate)
+                    guard let rebased = Self.rebaseSampleBuffer(sample, presentationTime: rebasedPTS, sampleRate: self.sampleRate) else {
+                        finish(.failure(SnapchatCanvasExportError.audioCompositionFailed))
+                        return
+                    }
+
+                    if !self.input.append(rebased) {
+                        finish(.failure(SnapchatCanvasExportError.audioCompositionFailed))
+                        return
+                    }
+                    writtenSamples += sampleCount
+                }
+            }
+        }
+
+        private static func rebaseSampleBuffer(
+            _ sampleBuffer: CMSampleBuffer,
+            presentationTime: CMTime,
+            sampleRate: Int32
+        ) -> CMSampleBuffer? {
+            var duration = CMTime(value: 1, timescale: sampleRate)
+            var existing = CMSampleTimingInfo()
+            if CMSampleBufferGetSampleTimingInfo(sampleBuffer, at: 0, timingInfoOut: &existing) == noErr,
+               existing.duration.isValid {
+                duration = existing.duration
+            }
+            var timing = CMSampleTimingInfo(
+                duration: duration,
+                presentationTimeStamp: presentationTime,
+                decodeTimeStamp: .invalid
+            )
+            var rebased: CMSampleBuffer?
+            let status = CMSampleBufferCreateCopyWithNewTiming(
+                allocator: kCFAllocatorDefault,
+                sampleBuffer: sampleBuffer,
+                sampleTimingEntryCount: 1,
+                sampleTimingArray: &timing,
+                sampleBufferOut: &rebased
+            )
+            return status == noErr ? rebased : nil
         }
     }
 
@@ -809,28 +1491,51 @@ enum SnapchatPhotos {
 @MainActor
 @Observable
 final class SnapchatShareModel {
+    typealias NativeShareDispatcher = @MainActor (SnapchatShareArtifact, String?, SnapchatCreativeKitConfiguration) async -> SnapchatShareDispatchResult
+
     private(set) var artifact: SnapchatShareArtifact?
     private(set) var isPreparing = false
     private(set) var failed = false
     private(set) var saved = false
     private(set) var saving = false
+    private(set) var sharingToSnapchat = false
+    private(set) var nativeShareError: SnapchatNativeShareError?
+    private(set) var didOpenSnapchat = false
     var snapchatStatus: SnapchatAppStatus
+    let configuration: SnapchatCreativeKitConfiguration
 
     @ObservationIgnored private let prepareClosure: @Sendable () async throws -> SnapchatShareArtifact
     @ObservationIgnored private let saver: @Sendable (SnapchatShareArtifact) async -> Bool
+    @ObservationIgnored private let nativeDispatcher: NativeShareDispatcher
     @ObservationIgnored private var prepareTask: Task<Void, Never>?
 
     init(
         snapchatStatus: SnapchatAppStatus? = nil,
+        configuration: SnapchatCreativeKitConfiguration = .resolved(),
         prepare: @escaping @Sendable () async throws -> SnapchatShareArtifact,
-        saver: @escaping @Sendable (SnapchatShareArtifact) async -> Bool = SnapchatPhotos.saveArtifact
+        saver: @escaping @Sendable (SnapchatShareArtifact) async -> Bool = SnapchatPhotos.saveArtifact,
+        nativeDispatcher: NativeShareDispatcher? = nil
     ) {
         self.snapchatStatus = snapchatStatus ?? SnapchatAvailability.currentStatus()
+        self.configuration = configuration
         self.prepareClosure = prepare
         self.saver = saver
+        self.nativeDispatcher = nativeDispatcher ?? { artifact, caption, config in
+            await SnapchatCreativeKitSharer.share(
+                artifact: artifact,
+                caption: caption,
+                configuration: config
+            )
+        }
+    }
+
+    var readiness: SnapchatCreativeKitReadiness {
+        guard snapchatStatus == .installed else { return .notInstalled }
+        return configuration.isConfigured ? .ready : .missingClientID
     }
 
     var canShare: Bool { artifact != nil && !isPreparing }
+    var canShareNatively: Bool { artifact != nil && !isPreparing && !sharingToSnapchat }
     var canSave: Bool { artifact != nil && !isPreparing && !saved && !saving }
     var saveLabel: String { saved ? L10n.savedBang : L10n.save }
 
@@ -839,6 +1544,8 @@ final class SnapchatShareModel {
         isPreparing = true
         failed = false
         saved = false
+        nativeShareError = nil
+        didOpenSnapchat = false
         let closure = prepareClosure
         prepareTask = Task {
             let detached = Task.detached(priority: .userInitiated) {
@@ -872,10 +1579,35 @@ final class SnapchatShareModel {
         saving = false
     }
 
+    @discardableResult
+    func shareNativelyToSnapchat(caption: String?) async -> SnapchatShareDispatchResult {
+        guard let artifact, canShareNatively else {
+            let error: SnapchatNativeShareError = .unreadableArtifact
+            nativeShareError = error
+            return .failed(error)
+        }
+        sharingToSnapchat = true
+        nativeShareError = nil
+        didOpenSnapchat = false
+        defer { sharingToSnapchat = false }
+
+        let result = await nativeDispatcher(artifact, caption, configuration)
+        switch result {
+        case .openedSnapchatPreview:
+            didOpenSnapchat = true
+            nativeShareError = nil
+        case .failed(let error):
+            didOpenSnapchat = false
+            nativeShareError = error
+        }
+        return result
+    }
+
     func cancelAndCleanUp() {
         prepareTask?.cancel()
         prepareTask = nil
         isPreparing = false
+        sharingToSnapchat = false
         if let url = artifact?.fileURL {
             SnapchatCanvasExporter.cleanup(url: url)
         }
@@ -918,28 +1650,53 @@ struct SnapchatShareSheet: View {
                 statusLine
 
                 if let model {
-                    HStack(spacing: 12) {
-                        ShareActionButton(
-                            title: model.saveLabel,
-                            symbol: model.saved ? "checkmark" : "square.and.arrow.down",
-                            accent: false,
-                            enabled: model.canSave
-                        ) {
+                    VStack(spacing: 10) {
+                        Button {
                             Haptics.shared.play(.tap)
-                            Task { await model.save() }
+                            let caption = SnapchatCreativeKitSharer.buildCaption(title: song.title, artist: song.artist)
+                            Task { await model.shareNativelyToSnapchat(caption: caption) }
+                        } label: {
+                            HStack(spacing: 10) {
+                                SnapchatLogoMark(size: 20)
+                                Text(L10n.shareToSnapchat)
+                                    .font(.callout.weight(.semibold))
+                            }
+                            .foregroundStyle(.black)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(
+                                Color(red: 1.0, green: 252.0 / 255.0, blue: 0.0)
+                                    .opacity(model.canShareNatively ? 1.0 : 0.42),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
                         }
-                        .accessibilityIdentifier("snapchatShare.save")
+                        .buttonStyle(.plain)
+                        .disabled(!model.canShareNatively)
+                        .accessibilityIdentifier("snapchatShare.nativeSnapchat")
 
-                        ShareActionButton(
-                            title: L10n.openShareSheet,
-                            symbol: "square.and.arrow.up",
-                            accent: true,
-                            enabled: model.canShare
-                        ) {
-                            Haptics.shared.play(.tap)
-                            showingActivitySheet = true
+                        HStack(spacing: 12) {
+                            ShareActionButton(
+                                title: model.saveLabel,
+                                symbol: model.saved ? "checkmark" : "square.and.arrow.down",
+                                accent: false,
+                                enabled: model.canSave
+                            ) {
+                                Haptics.shared.play(.tap)
+                                Task { await model.save() }
+                            }
+                            .accessibilityIdentifier("snapchatShare.save")
+
+                            ShareActionButton(
+                                title: L10n.openShareSheet,
+                                symbol: "square.and.arrow.up",
+                                accent: false,
+                                enabled: model.canShare
+                            ) {
+                                Haptics.shared.play(.tap)
+                                showingActivitySheet = true
+                            }
+                            .accessibilityIdentifier("snapchatShare.systemShare")
                         }
-                        .accessibilityIdentifier("snapchatShare.systemShare")
                     }
                 }
             }
@@ -1011,24 +1768,86 @@ struct SnapchatShareSheet: View {
         if let model {
             VStack(spacing: 4) {
                 if let artifact = model.artifact {
-                    Text(artifact.isAnimatedCanvas ? L10n.snapchatCanvasReady : L10n.snapchatStaticFallback)
+                    Text(artifactHeadline(for: artifact))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.primary)
+
+                    if case .silentFallback(let reason) = artifact.audioStatus,
+                       reason == .streamingSourceNotExportable || reason == .drmProtected {
+                        Text(L10n.snapchatAudioRestrictedNote)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
                 }
-                Text(model.snapchatStatus == .installed ? L10n.snapchatCreativeKitNote : L10n.snapchatNotInstalled)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+
+                if let error = model.nativeShareError {
+                    Text(errorMessage(for: error))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.center)
+                } else {
+                    Text(readinessNote(for: model.readiness))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
             }
             .padding(.horizontal, 6)
+        }
+    }
+
+    private func artifactHeadline(for artifact: SnapchatShareArtifact) -> String {
+        guard artifact.isAnimatedCanvas else { return L10n.snapchatStaticFallback }
+        switch artifact.audioStatus {
+        case .includedAAC:
+            return L10n.snapchatCanvasAudioReady
+        case .silentFallback:
+            return L10n.snapchatCanvasSilentFallback
+        case .staticCard:
+            return L10n.snapchatCanvasReady
+        }
+    }
+
+    private func readinessNote(for readiness: SnapchatCreativeKitReadiness) -> String {
+        switch readiness {
+        case .ready:
+            return L10n.snapchatNativeReadyNote
+        case .missingClientID:
+            return L10n.snapchatCreativeKitNote
+        case .notInstalled:
+            return L10n.snapchatNotInstalled
+        }
+    }
+
+    private func errorMessage(for error: SnapchatNativeShareError) -> String {
+        switch error {
+        case .snapchatNotInstalled:
+            return L10n.snapchatNotInstalled
+        case .missingClientID:
+            return L10n.snapchatCreativeKitNote
+        case .handoffRejected, .invalidDeepLink:
+            return L10n.snapchatHandoffFailed
+        case .unreadableArtifact, .mediaExceedsLimit:
+            return error.localizedDescription
         }
     }
 
     private func makePrepareTask() -> @Sendable () async throws -> SnapchatShareArtifact {
         let currentSong = song
         let canvasLookup = app.canvas
-        let shouldLookup = allowCanvasLookup && currentSong.localUri == nil
+        let shouldLookup = allowCanvasLookup
         let spotifyFirst = app.settings.prioritizeSpotifyCanvas
+        let localOrigin: LocalTrackOrigin? = currentSong.localUri != nil
+            ? app.downloadLibrary.records[currentSong.videoId]?.origin
+            : nil
+        let preferredStart = app.player.currentSong?.videoId == currentSong.videoId ? app.player.position : 0
+        let auth = SnapchatAudioExportPolicy.evaluate(
+            song: currentSong,
+            localOrigin: localOrigin,
+            preferredStartSeconds: preferredStart
+        )
+
         return {
             try Task.checkCancellation()
             let artwork: UIImage?
@@ -1067,14 +1886,55 @@ struct SnapchatShareSheet: View {
                     try Task.checkCancellation()
 
                     if let localURL {
-                        if let exported = try? await SnapchatCanvasExporter.exportCanvasVideo(
-                            clipURL: localURL,
-                            title: currentSong.title,
-                            artist: currentSong.artist,
-                            artwork: artwork,
-                            colors: colors
-                        ) {
-                            return exported
+                        switch auth {
+                        case .permitted(let audioURL, let startSeconds):
+                            do {
+                                return try await SnapchatCanvasExporter.exportCanvasVideo(
+                                    clipURL: localURL,
+                                    title: currentSong.title,
+                                    artist: currentSong.artist,
+                                    artwork: artwork,
+                                    colors: colors,
+                                    audioSource: SnapchatAudioSource(
+                                        url: audioURL,
+                                        startTimeSeconds: startSeconds,
+                                        exportPermitted: true
+                                    )
+                                )
+                            } catch SnapchatCanvasExportError.drmProtected {
+                                if let silent = try? await SnapchatCanvasExporter.exportCanvasVideo(
+                                    clipURL: localURL,
+                                    title: currentSong.title,
+                                    artist: currentSong.artist,
+                                    artwork: artwork,
+                                    colors: colors,
+                                    silentFallbackReason: .drmProtected
+                                ) {
+                                    return silent
+                                }
+                            } catch {
+                                if let silent = try? await SnapchatCanvasExporter.exportCanvasVideo(
+                                    clipURL: localURL,
+                                    title: currentSong.title,
+                                    artist: currentSong.artist,
+                                    artwork: artwork,
+                                    colors: colors,
+                                    silentFallbackReason: .unreadableOrMissingAudio
+                                ) {
+                                    return silent
+                                }
+                            }
+                        case .restricted(let reason):
+                            if let silent = try? await SnapchatCanvasExporter.exportCanvasVideo(
+                                clipURL: localURL,
+                                title: currentSong.title,
+                                artist: currentSong.artist,
+                                artwork: artwork,
+                                colors: colors,
+                                silentFallbackReason: reason
+                            ) {
+                                return silent
+                            }
                         }
                     }
                 }
