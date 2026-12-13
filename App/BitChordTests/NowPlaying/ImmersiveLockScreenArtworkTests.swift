@@ -78,18 +78,20 @@ final class ImmersiveLockScreenArtworkTests: XCTestCase {
         let sourceCG = try makeSolidCGImage(size: CGSize(width: 500, height: 500), topColor: .systemPurple, bottomColor: .systemIndigo)
         let id = "cache-hit-\(UUID().uuidString)"
 
-        let first = try XCTUnwrap(await ImmersiveArtworkComposer.generate(
+        let firstResult = await ImmersiveArtworkComposer.generate(
             image: sourceCG,
             artworkIdentifier: id,
             motion: .reducedMotion,
             cache: cache
-        ))
-        let second = try XCTUnwrap(await ImmersiveArtworkComposer.generate(
+        )
+        let first = try XCTUnwrap(firstResult)
+        let secondResult = await ImmersiveArtworkComposer.generate(
             image: sourceCG,
             artworkIdentifier: id,
             motion: .reducedMotion,
             cache: cache
-        ))
+        )
+        let second = try XCTUnwrap(secondResult)
 
         XCTAssertEqual(first.fileURL, second.fileURL, "stable identifier must reuse cached MP4 on subsequent asks")
         XCTAssertEqual(first.artworkID, second.artworkID)
@@ -212,7 +214,9 @@ final class ImmersiveLockScreenArtworkTests: XCTestCase {
         let redImg = CIImage(color: CIColor(red: 0.9, green: 0.2, blue: 0.15, alpha: 1))
             .cropped(to: CGRect(origin: .zero, size: size))
         for frameIdx in 0..<4 {
-            while !input.isReadyForMoreMediaData { Thread.sleep(forTimeInterval: 0.005) }
+            while !input.isReadyForMoreMediaData {
+                try await Task.sleep(for: .milliseconds(5))
+            }
             var pb: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, adaptor.pixelBufferPool!, &pb)
             let buf = try XCTUnwrap(pb)
@@ -223,12 +227,13 @@ final class ImmersiveLockScreenArtworkTests: XCTestCase {
         await writer.finishWriting()
         XCTAssertEqual(writer.status, .completed)
 
-        let adapted = try XCTUnwrap(await ImmersiveArtworkComposer.generateFromVideoClip(
+        let adaptedResult = await ImmersiveArtworkComposer.generateFromVideoClip(
             clipURL: srcURL,
             stillCoverIdentifier: "square-src",
             motion: .reducedMotion,
             cache: cache
-        ))
+        )
+        let adapted = try XCTUnwrap(adaptedResult)
         XCTAssertEqual(adapted.pixels, CGSize(width: 720, height: 960))
         let avAsset = AVURLAsset(url: adapted.fileURL)
         let vTracks = try await avAsset.loadTracks(withMediaType: .video)

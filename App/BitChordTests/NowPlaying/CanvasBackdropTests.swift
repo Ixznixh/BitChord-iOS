@@ -193,10 +193,12 @@ final class CanvasBackdropTests: XCTestCase {
         })
         XCTAssertEqual(sampled.width, 4)
         XCTAssertEqual(sampled.height, 4)
-        let topPixel = sampled.pixel(x: 1, y: 0)
-        let bottomPixel = sampled.pixel(x: 1, y: 3)
-        XCTAssertGreaterThan(redOf(topPixel), 180)
-        XCTAssertGreaterThan(blueOf(bottomPixel), 180)
+        let topPixel = sampled.argb[1]
+        let bottomPixel = sampled.argb[3 * sampled.width + 1]
+        let topRed = Int((topPixel >> 16) & 0xFF)
+        let bottomBlue = Int(bottomPixel & 0xFF)
+        XCTAssertGreaterThan(topRed, 180)
+        XCTAssertGreaterThan(bottomBlue, 180)
         XCTAssertTrue(sampled.isVisuallySimilar(to: sampled))
     }
 
