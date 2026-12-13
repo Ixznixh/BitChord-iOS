@@ -145,7 +145,7 @@ final class CurrentTrackCanvas {
         guard let app, SmbConfig.isSmbId(song.videoId) || WebDavConfig.isWebDavId(song.videoId) else {
             return nil
         }
-        return await app.downloads.service.remoteArtwork(for: song)
+        return await LiveDownloadsService(model: app).remoteArtwork(for: song)
     }
 
     /// Follows `player` from now on, resolving as the track or the policy changes — through the
@@ -425,7 +425,7 @@ final class CurrentTrackCanvas {
     /// which also names the preview (the clip's first frame); the cover URL stands for the still
     /// a square clip falls back to. "frame0" retires ids whose preview was the still cover, so
     /// the system drops the square previews it holds under them.
-    static func artworkID(for clipFile: URL, still cover: String?) -> String {
+    nonisolated static func artworkID(for clipFile: URL, still cover: String?) -> String {
         let clip = clipFile.deletingPathExtension().lastPathComponent
         return "\(clip)/frame0/\(cover ?? "none")"
     }
