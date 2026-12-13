@@ -31,46 +31,53 @@ final class ImmersiveLockScreenArtworkTests: XCTestCase {
         return ImmersiveArtworkCache(directory: dir)
     }
 
+    private func assertAnimatedPortrait3x4(label: String, size: CGSize, cache: ImmersiveArtworkCache) async throws {
+        let sourceCG = try makeSolidCGImage(size: size, topColor: .systemOrange, bottomColor: .systemTeal)
+        let asset = await ImmersiveArtworkComposer.generate(
+            image: sourceCG,
+            artworkIdentifier: "test-\(label)-\(UUID().uuidString)",
+            motion: .animated,
+            cache: cache
+        )
+        let produced = try XCTUnwrap(asset, "\(label) composition failed")
+        XCTAssertEqual(produced.pixels, CGSize(width: 720, height: 960), "\(label) must target exact 3:4 720x960")
+        XCTAssertEqual(Double(produced.pixels.width / produced.pixels.height), 0.75, accuracy: 0.001)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: produced.fileURL.path(percentEncoded: false)))
+
+        let avAsset = AVURLAsset(url: produced.fileURL)
+        let videoTracks = try await avAsset.loadTracks(withMediaType: .video)
+        let audioTracks = try await avAsset.loadTracks(withMediaType: .audio)
+        XCTAssertEqual(videoTracks.count, 1, "\(label) must contain exactly 1 video track")
+        XCTAssertEqual(audioTracks.count, 0, "\(label) must be silent (0 audio tracks) to avoid audio interruptions")
+
+        let track = try XCTUnwrap(videoTracks.first)
+        let naturalSize = try await track.load(.naturalSize)
+        XCTAssertEqual(naturalSize, CGSize(width: 720, height: 960), "\(label) encoded naturalSize mismatch")
+
+        let duration = try await avAsset.load(.duration).seconds
+        XCTAssertGreaterThan(duration, 5.0, "\(label) animated loop should be ~6 seconds")
+
+        // Frame 0 preview must decode reliably via AVAssetImageGenerator at 3:4 aspect.
+        let generator = AVAssetImageGenerator(asset: avAsset)
+        generator.appliesPreferredTrackTransform = true
+        let frame0 = try await generator.image(at: .zero).image
+        XCTAssertEqual(frame0.width, 720)
+        XCTAssertEqual(frame0.height, 960)
+    }
+
     func testAnimated3x4GenerationProducesSilentPortraitH264MP4FromSquareAndWideArtwork() async throws {
         let cache = tempCache()
-
         for (label, size) in [
             ("square", CGSize(width: 600, height: 600)),
             ("wide-16x9", CGSize(width: 640, height: 360)),
-            ("portrait-9x16", CGSize(width: 360, height: 640)),
         ] {
-            let sourceCG = try makeSolidCGImage(size: size, topColor: .systemOrange, bottomColor: .systemTeal)
-            let asset = await ImmersiveArtworkComposer.generate(
-                image: sourceCG,
-                artworkIdentifier: "test-\(label)-\(UUID().uuidString)",
-                motion: .animated,
-                cache: cache
-            )
-            let produced = try XCTUnwrap(asset, "\(label) composition failed")
-            XCTAssertEqual(produced.pixels, CGSize(width: 720, height: 960), "\(label) must target exact 3:4 720x960")
-            XCTAssertEqual(Double(produced.pixels.width / produced.pixels.height), 0.75, accuracy: 0.001)
-            XCTAssertTrue(FileManager.default.fileExists(atPath: produced.fileURL.path(percentEncoded: false)))
-
-            let avAsset = AVURLAsset(url: produced.fileURL)
-            let videoTracks = try await avAsset.loadTracks(withMediaType: .video)
-            let audioTracks = try await avAsset.loadTracks(withMediaType: .audio)
-            XCTAssertEqual(videoTracks.count, 1, "\(label) must contain exactly 1 video track")
-            XCTAssertEqual(audioTracks.count, 0, "\(label) must be silent (0 audio tracks) to avoid audio interruptions")
-
-            let track = try XCTUnwrap(videoTracks.first)
-            let naturalSize = try await track.load(.naturalSize)
-            XCTAssertEqual(naturalSize, CGSize(width: 720, height: 960), "\(label) encoded naturalSize mismatch")
-
-            let duration = try await avAsset.load(.duration).seconds
-            XCTAssertGreaterThan(duration, 5.0, "\(label) animated loop should be ~6 seconds")
-
-            // Frame 0 preview must decode reliably via AVAssetImageGenerator at 3:4 aspect.
-            let generator = AVAssetImageGenerator(asset: avAsset)
-            generator.appliesPreferredTrackTransform = true
-            let frame0 = try await generator.image(at: .zero).image
-            XCTAssertEqual(frame0.width, 720)
-            XCTAssertEqual(frame0.height, 960)
+            try await assertAnimatedPortrait3x4(label: label, size: size, cache: cache)
         }
+    }
+
+    func testAnimated3x4GenerationFromPortrait9x16Artwork() async throws {
+        let cache = tempCache()
+        try await assertAnimatedPortrait3x4(label: "portrait-9x16", size: CGSize(width: 360, height: 640), cache: cache)
     }
 
     func testReducedMotionGeneratesLightweightStaticPortraitLoopAndReusesDiskCache() async throws {

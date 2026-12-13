@@ -15,7 +15,7 @@ import UIKit
 
 /// Motion cadence used when rendering an offline/generated 3:4 Lock Screen loop.
 enum ImmersiveArtworkMotionMode: String, Sendable, Equatable {
-    /// Smooth 6-second seamless breathing loop at 24 fps.
+    /// Smooth 6-second seamless breathing loop at 15 fps.
     case animated
     /// Static 2-second full-bleed 3:4 portrait composition for Reduce Motion and Low Power Mode.
     case reducedMotion
@@ -167,7 +167,7 @@ actor ImmersiveArtworkCache {
 enum ImmersiveArtworkComposer {
     static let targetSize = CGSize(width: 720, height: 960)
     static let animatedDuration: TimeInterval = 6.0
-    static let animatedFPS: Int32 = 24
+    static let animatedFPS: Int32 = 15
     static let reducedDuration: TimeInterval = 2.0
     static let reducedFPS: Int32 = 2
     static let timeScale: Int32 = 600
@@ -358,6 +358,7 @@ enum ImmersiveArtworkComposer {
         let backdropCI: CIImage
         let foregroundCI: CIImage?
         let accentGlowCI: CIImage?
+        let bottomScrimCI: CIImage?
         let foregroundFocusCenter: CGPoint
     }
 
@@ -374,6 +375,7 @@ enum ImmersiveArtworkComposer {
                 .workingColorSpace: sRGB,
                 .outputColorSpace: sRGB,
                 .highQualityDownsample: true,
+                .cacheIntermediates: false,
             ])
 
             let layers = buildStillLayers(source: image, seedKey: seedKey, ciContext: ciContext, colorSpace: sRGB)
@@ -392,22 +394,25 @@ enum ImmersiveArtworkComposer {
                         Thread.sleep(forTimeInterval: 0.004)
                     }
 
-                    guard let pixelBuffer = borrowPixelBuffer(from: pixelBufferPool) else {
-                        return false
+                    let appended = autoreleasepool { () -> Bool in
+                        guard let pixelBuffer = borrowPixelBuffer(from: pixelBufferPool) else {
+                            return false
+                        }
+
+                        let progress = motion == .animated && totalFrames > 1
+                            ? Double(frame) / Double(totalFrames)
+                            : 0
+                        let composite = compositeFrame(
+                            layers: layers,
+                            progress: progress,
+                            motion: motion
+                        )
+
+                        ciContext.render(composite, to: pixelBuffer, bounds: bounds, colorSpace: sRGB)
+                        let pts = CMTime(value: CMTimeValue(frame) * frameDuration, timescale: timeScale)
+                        return adaptor.append(pixelBuffer, withPresentationTime: pts)
                     }
-
-                    let progress = motion == .animated && totalFrames > 1
-                        ? Double(frame) / Double(totalFrames)
-                        : 0
-                    let composite = compositeFrame(
-                        layers: layers,
-                        progress: progress,
-                        motion: motion
-                    )
-
-                    ciContext.render(composite, to: pixelBuffer, bounds: bounds, colorSpace: sRGB)
-                    let pts = CMTime(value: CMTimeValue(frame) * frameDuration, timescale: timeScale)
-                    if !adaptor.append(pixelBuffer, withPresentationTime: pts) {
+                    if !appended {
                         return false
                     }
                 }
@@ -529,11 +534,13 @@ enum ImmersiveArtworkComposer {
 
         // 3. Soft adaptive accent radial glow near lower seam for gentle breathing motion.
         let glowCI = accent.flatMap { makeAccentGlow(color: $0, canvasSize: targetSize, colorSpace: colorSpace) }
+        let bottomScrimCI = makeBottomScrim(canvasSize: targetSize)
 
         return CompositionLayers(
             backdropCI: bakedBackdrop,
             foregroundCI: bakedForeground,
             accentGlowCI: glowCI,
+            bottomScrimCI: bottomScrimCI,
             foregroundFocusCenter: CGPoint(x: placement.rect.midX, y: placement.rect.midY)
         )
     }
@@ -640,7 +647,7 @@ enum ImmersiveArtworkComposer {
         }
 
         // Bottom Lock Screen media card scrim (matches BitChord ArtworkMeshBackdropStyle.scrimStops).
-        if let scrim = makeBottomScrim(canvasSize: targetSize) {
+        if let scrim = layers.bottomScrimCI {
             frame = scrim.composited(over: frame).cropped(to: bounds)
         }
 
@@ -690,6 +697,7 @@ enum ImmersiveArtworkComposer {
             .workingColorSpace: sRGB,
             .outputColorSpace: sRGB,
             .highQualityDownsample: true,
+            .cacheIntermediates: false,
         ])
 
         var firstBuffer = readerOutput.copyNextSampleBuffer()
@@ -764,42 +772,45 @@ enum ImmersiveArtworkComposer {
                         )
                     }
 
-                    guard let pixelBuffer = borrowPixelBuffer(from: pixelBufferPool) else {
-                        return false
-                    }
+                    let appended = autoreleasepool { () -> Bool in
+                        guard let pixelBuffer = borrowPixelBuffer(from: pixelBufferPool) else {
+                            return false
+                        }
 
-                    let scaleX = placement.rect.width / max(currentImage.extent.width, 1)
-                    let scaleY = placement.rect.height / max(currentImage.extent.height, 1)
-                    let clearCanvas = CIImage(color: .clear).cropped(to: bounds)
-                    let placed = currentImage
-                        .transformed(by: CGAffineTransform(
-                            translationX: -currentImage.extent.minX,
-                            y: -currentImage.extent.minY
-                        ))
-                        .transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
-                        .transformed(by: CGAffineTransform(
-                            translationX: placement.rect.minX,
-                            y: placement.rect.minY
-                        ))
-                        .cropped(to: placement.rect)
-                        .composited(over: clearCanvas)
-                        .cropped(to: bounds)
+                        let scaleX = placement.rect.width / max(currentImage.extent.width, 1)
+                        let scaleY = placement.rect.height / max(currentImage.extent.height, 1)
+                        let clearCanvas = CIImage(color: .clear).cropped(to: bounds)
+                        let placed = currentImage
+                            .transformed(by: CGAffineTransform(
+                                translationX: -currentImage.extent.minX,
+                                y: -currentImage.extent.minY
+                            ))
+                            .transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
+                            .transformed(by: CGAffineTransform(
+                                translationX: placement.rect.minX,
+                                y: placement.rect.minY
+                            ))
+                            .cropped(to: placement.rect)
+                            .composited(over: clearCanvas)
+                            .cropped(to: bounds)
 
-                    var composited = cachedBackdrop ?? CIImage(color: .black).cropped(to: bounds)
-                    if let edgeMask {
-                        let masked = applyMask(image: placed, mask: edgeMask, bounds: bounds)
-                        composited = masked.composited(over: composited)
-                    } else {
-                        composited = placed.composited(over: composited)
-                    }
-                    if let scrim {
-                        composited = scrim.composited(over: composited)
-                    }
-                    composited = composited.cropped(to: bounds)
+                        var composited = cachedBackdrop ?? CIImage(color: .black).cropped(to: bounds)
+                        if let edgeMask {
+                            let masked = applyMask(image: placed, mask: edgeMask, bounds: bounds)
+                            composited = masked.composited(over: composited)
+                        } else {
+                            composited = placed.composited(over: composited)
+                        }
+                        if let scrim {
+                            composited = scrim.composited(over: composited)
+                        }
+                        composited = composited.cropped(to: bounds)
 
-                    ciContext.render(composited, to: pixelBuffer, bounds: bounds, colorSpace: sRGB)
-                    let pts = CMTime(value: CMTimeValue(frame) * frameDuration, timescale: timeScale)
-                    if !adaptor.append(pixelBuffer, withPresentationTime: pts) {
+                        ciContext.render(composited, to: pixelBuffer, bounds: bounds, colorSpace: sRGB)
+                        let pts = CMTime(value: CMTimeValue(frame) * frameDuration, timescale: timeScale)
+                        return adaptor.append(pixelBuffer, withPresentationTime: pts)
+                    }
+                    if !appended {
                         return false
                     }
                 }
@@ -894,7 +905,14 @@ enum ImmersiveArtworkComposer {
                colorSpace: colorSpace
            ) {
             let meshCI = stretchAndBlurMesh(meshCG, into: bounds, blurRadius: 24)
-            return blendWithMask(foreground: meshCI, background: blurred, mask: mask).cropped(to: bounds)
+            let blended = blendWithMask(foreground: meshCI, background: blurred, mask: mask).cropped(to: bounds)
+            if let baked = ciContext.createCGImage(blended, from: bounds) {
+                return CIImage(cgImage: baked)
+            }
+            return blended
+        }
+        if let baked = ciContext.createCGImage(blurred, from: bounds) {
+            return CIImage(cgImage: baked)
         }
         return blurred
     }
@@ -1140,7 +1158,8 @@ enum ImmersiveArtworkComposer {
             AVVideoHeightKey: Int(targetSize.height),
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: 1_800_000,
-                AVVideoMaxKeyFrameIntervalKey: 48,
+                AVVideoMaxKeyFrameIntervalKey: 30,
+                AVVideoAllowFrameReorderingKey: false,
             ],
         ]
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
