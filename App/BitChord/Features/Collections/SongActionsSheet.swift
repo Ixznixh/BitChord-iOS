@@ -27,6 +27,7 @@ struct SongActionsSheet: View {
     @State private var pickingSleepTimer = false
     @State private var links: Song?
     @State private var resolvingLinks = false
+    @State private var showingSnapchatShare = false
 
     private var store: CollectionsStore { CollectionsStore.shared(for: model) }
 
@@ -72,6 +73,9 @@ struct SongActionsSheet: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sheet.songActions")
+        .sheet(isPresented: $showingSnapchatShare) {
+            SnapchatShareSheet(song: song, allowCanvasLookup: !isOffline)
+        }
         .inAppLayoutDirection()
     }
 
@@ -164,6 +168,10 @@ struct SongActionsSheet: View {
             }
             .buttonStyle(SheetRowButtonStyle())
             .accessibilityIdentifier("songActions.share")
+        }
+        SnapchatShareRow(label: L10n.shareToSnapchat) {
+            Haptics.shared.play(.tap)
+            showingSnapchatShare = true
         }
         if fromPlayer {
             // Last, and only from the player: it is about the track playing now.

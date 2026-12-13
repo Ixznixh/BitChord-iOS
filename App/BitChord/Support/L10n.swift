@@ -2134,4 +2134,18 @@ enum L10n {
     static func trackCountPlural(_ count: Int) -> String { String(format: tr("track_count_plural"), locale: LanguageBundle.locale, count) }
     /// Uploading %1$d songs
     static func uploadingSongCount(_ count: Int) -> String { String(format: tr("uploading_song_count"), locale: LanguageBundle.locale, count) }
+    /// Share to Snapchat
+    static var shareToSnapchat: String { tr("share_to_snapchat") }
+    /// Preparing Snapchat Canvas…
+    static var snapchatPreparingCanvas: String { tr("snapchat_preparing_canvas") }
+    /// Animated Canvas ready (9:16)
+    static var snapchatCanvasReady: String { tr("snapchat_canvas_ready") }
+    /// Story card ready (9:16)
+    static var snapchatStaticFallback: String { tr("snapchat_static_fallback") }
+    /// Direct Snapchat handoff requires an approved Snapchat Developer app ID. Use Share Sheet or Save to Photos to share your story.
+    static var snapchatCreativeKitNote: String { tr("snapchat_creative_kit_note") }
+    /// Snapchat is not installed on this iPhone. You can still save the composition or share it via Share Sheet.
+    static var snapchatNotInstalled: String { tr("snapchat_not_installed") }
+    /// Share Sheet
+    static var openShareSheet: String { tr("open_share_sheet") }
 }

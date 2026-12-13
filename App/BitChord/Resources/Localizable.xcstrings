@@ -120698,6 +120698,76 @@
           }
         }
       }
+    },
+    "share_to_snapchat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share to Snapchat"
+          }
+        }
+      }
+    },
+    "snapchat_preparing_canvas" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing Snapchat Canvas…"
+          }
+        }
+      }
+    },
+    "snapchat_canvas_ready" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Animated Canvas ready (9:16)"
+          }
+        }
+      }
+    },
+    "snapchat_static_fallback" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Story card ready (9:16)"
+          }
+        }
+      }
+    },
+    "snapchat_creative_kit_note" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct Snapchat handoff requires an approved Snapchat Developer app ID. Use Share Sheet or Save to Photos to share your story."
+          }
+        }
+      }
+    },
+    "snapchat_not_installed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snapchat is not installed on this iPhone. You can still save the composition or share it via Share Sheet."
+          }
+        }
+      }
+    },
+    "open_share_sheet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share Sheet"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
