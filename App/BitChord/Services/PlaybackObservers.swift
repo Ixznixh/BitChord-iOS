@@ -732,9 +732,9 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
             let delta = maxC - minC
             let v = maxC
             let s = maxC > 0 ? (delta / maxC) : 0
-            // Ignore crushed blacks, blown highlights, and near-grey desaturated pixels so neutral
-            // areas cannot wash out vibrant album colors.
-            guard v >= 0.14, v <= 0.96, s >= 0.18, delta >= 0.05 else { continue }
+            // Ignore crushed blacks, washed-out white highlights, and near-grey pixels while preserving
+            // full-brightness saturated colors (bright reds, yellows, cyans) before luminance clamping.
+            guard v >= 0.14, minC <= 0.88, s >= 0.18, delta >= 0.05 else { continue }
 
             var hue = 0.0
             if delta > 0.0001 {

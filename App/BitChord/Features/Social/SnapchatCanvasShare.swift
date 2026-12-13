@@ -1587,6 +1587,16 @@ final class SnapchatShareModel {
             nativeShareError = error
             return .failed(error)
         }
+        switch readiness {
+        case .notInstalled:
+            nativeShareError = .snapchatNotInstalled
+            return .failed(.snapchatNotInstalled)
+        case .missingClientID:
+            nativeShareError = .missingClientID
+            return .failed(.missingClientID)
+        case .ready:
+            break
+        }
         sharingToSnapchat = true
         nativeShareError = nil
         didOpenSnapchat = false
