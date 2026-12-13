@@ -27,84 +27,118 @@ struct WidgetPlaceholderArt: View {
     }
 }
 
-/// Smooth artwork-derived gradient background matching Spotify's adaptive widget cards.
+/// Smooth artwork-derived gradient background matching Spotify's rich saturated widget cards
+/// while automatically yielding to system glass in Clear/Tinted Home Screen modes.
 struct WidgetAdaptiveBackground: View {
     var colors: WidgetPaletteColors?
+    var forcedRenderingMode: WidgetRenderingMode? = nil
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
-        let palette = colors ?? .fallback
-        let top = Color(red: palette.primaryRed, green: palette.primaryGreen, blue: palette.primaryBlue)
-        let bottom = Color(red: palette.secondaryRed, green: palette.secondaryGreen, blue: palette.secondaryBlue)
-        ZStack {
-            LinearGradient(
-                colors: [top, bottom],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.18)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-private extension Image {
-    @ViewBuilder
-    func resizableWidgetFullColor() -> some View {
-        if #available(iOS 18.0, *) {
-            self
-                .resizable()
-                .widgetAccentedRenderingMode(.fullColor)
-                .scaledToFill()
+        if (forcedRenderingMode ?? renderingMode) == .accented {
+            Color.clear
         } else {
-            self
-                .resizable()
-                .scaledToFill()
+            let palette = colors ?? .fallback
+            let top = Color(red: palette.primaryRed, green: palette.primaryGreen, blue: palette.primaryBlue)
+            let bottom = Color(red: palette.secondaryRed, green: palette.secondaryGreen, blue: palette.secondaryBlue)
+            ZStack {
+                LinearGradient(
+                    colors: [top, bottom],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                LinearGradient(
+                    colors: [.clear, .black.opacity(0.14)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .accessibilityHidden(true)
         }
     }
 }
 
-/// Original BitChord app icon badge displayed in the top-right of BitChord widgets.
-struct WidgetBrandLogo: View {
-    var size: CGFloat = 22
-
-    var body: some View {
-        Image("BitChordAppIcon")
-            .resizableWidgetFullColor()
-            .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-                    .strokeBorder(.white.opacity(0.16), lineWidth: 0.5)
-            )
-            .accessibilityHidden(true)
+/// Pure monochrome vector of BitChord's three curved sound-wave arcs (matching BitChord's
+/// iOS 26 Clear dock icon) used when the widget is rendered in Clear or Tinted mode.
+struct BitChordWaveGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let side = min(rect.width, rect.height)
+        let ox = rect.midX - side / 2
+        let oy = rect.midY - side / 2
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: ox + x * side, y: oy + y * side)
+        }
+        func arc(_ sx: CGFloat, _ sy: CGFloat, _ cx: CGFloat, _ cy: CGFloat, _ ex: CGFloat, _ ey: CGFloat, _ width: CGFloat) -> Path {
+            var p = Path()
+            p.move(to: pt(sx, sy))
+            p.addQuadCurve(to: pt(ex, ey), control: pt(cx, cy))
+            return p.strokedPath(StrokeStyle(lineWidth: width * side, lineCap: .round, lineJoin: .round))
+        }
+        var combined = Path()
+        combined.addPath(arc(0.24, 0.25, 0.52, 0.39, 0.84, 0.33, 0.088))
+        combined.addPath(arc(0.16, 0.44, 0.49, 0.61, 0.87, 0.54, 0.095))
+        combined.addPath(arc(0.08, 0.64, 0.46, 0.84, 0.90, 0.76, 0.105))
+        return combined
     }
 }
 
-/// Large circular Play/Pause button matching Spotify's widget transport button.
+/// Original BitChord app icon badge in Normal mode, and borderless white/accented
+/// wave glyph in Clear/Tinted mode (matching Spotify's top-right badge behavior).
+struct WidgetBrandLogo: View {
+    var size: CGFloat = 20
+    var forcedRenderingMode: WidgetRenderingMode? = nil
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
+    var body: some View {
+        if (forcedRenderingMode ?? renderingMode) == .accented {
+            BitChordWaveGlyph()
+                .fill(.white)
+                .frame(width: size, height: size)
+                .widgetAccentable()
+                .accessibilityHidden(true)
+        } else {
+            Image("BitChordAppIcon")
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                        .strokeBorder(.white.opacity(0.16), lineWidth: 0.5)
+                )
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// High-contrast circular Play/Pause button matching Spotify's button in Normal, Clear, and Tinted modes.
 struct WidgetCircularPlayButton: View {
     var symbol: String
     var label: String
     var isLive: Bool
-    var size: CGFloat = 38
-    var accent: Color = .black
+    var size: CGFloat = 36
+    var forcedRenderingMode: WidgetRenderingMode? = nil
 
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
-        let isAccented = renderingMode == .accented
+        let isAccented = (forcedRenderingMode ?? renderingMode) == .accented
         let circle = ZStack {
             Circle()
-                .fill(isAccented ? Color.white.opacity(isLive ? 0.24 : 0.12) : (isLive ? Color.white : Color.white.opacity(0.35)))
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.44, weight: .bold))
-                .foregroundStyle(isAccented ? .white : accent)
-                .opacity(isAccented && !isLive ? 0.45 : 1)
-                .offset(x: symbol == "play.fill" ? 1 : 0)
+                .fill(.white.opacity(isLive ? (isAccented ? 0.92 : 1.0) : 0.40))
+            if isAccented {
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.42, weight: .bold))
+                    .offset(x: symbol == "play.fill" ? 1 : 0)
+                    .blendMode(.destinationOut)
+            } else {
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.42, weight: .bold))
+                    .foregroundStyle(.black)
+                    .offset(x: symbol == "play.fill" ? 1 : 0)
+            }
         }
+        .compositingGroup()
         .frame(width: size, height: size)
         .widgetAccentable()
 
@@ -120,25 +154,35 @@ struct WidgetCircularPlayButton: View {
     }
 }
 
-/// Artwork tile for a widget card or recently played row.
+/// Artwork tile adapting cleanly across Normal (full color), Clear (desaturated glass), and Tinted modes.
 struct WidgetArtTile: View {
     var image: UIImage?
     var cornerRadius: CGFloat = 8
+    var forcedRenderingMode: WidgetRenderingMode? = nil
 
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
+        let activeMode = forcedRenderingMode ?? renderingMode
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         Group {
             if let image {
-                Image(uiImage: image)
-                    .resizableWidgetFullColor()
-            } else if renderingMode == .accented {
+                if #available(iOS 18.0, *) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .widgetAccentedRenderingMode(activeMode == .accented ? .desaturated : .fullColor)
+                        .scaledToFill()
+                } else {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                }
+            } else if activeMode == .accented {
                 ZStack {
                     Color.white.opacity(0.14)
                     Image(systemName: "music.note")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.75))
                 }
             } else {
                 WidgetPlaceholderArt()
@@ -146,7 +190,7 @@ struct WidgetArtTile: View {
         }
         .clipShape(shape)
         .overlay(
-            shape.strokeBorder(.white.opacity(0.12), lineWidth: 0.5)
+            shape.strokeBorder(.white.opacity(activeMode == .accented ? 0.16 : 0.08), lineWidth: 0.5)
         )
     }
 }
@@ -155,6 +199,7 @@ struct WidgetArtTile: View {
 /// static fraction display while paused.
 struct WidgetProgressBar: View {
     var snapshot: NowPlayingSnapshot?
+    var height: CGFloat = 2.5
 
     var body: some View {
         let durationSec = Double(max(snapshot?.durationMs ?? 0, 0)) / 1_000.0
@@ -171,19 +216,19 @@ struct WidgetProgressBar: View {
             }
             .progressViewStyle(.linear)
             .tint(.white)
-            .frame(height: 3)
-            .scaleEffect(x: 1, y: 0.75, anchor: .center)
+            .frame(height: height)
+            .scaleEffect(x: 1, y: max(0.55, height / 4.0), anchor: .center)
         } else {
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(.white.opacity(0.22))
+                        .fill(.white.opacity(0.24))
                     Capsule()
-                        .fill(.white.opacity(0.88))
+                        .fill(.white.opacity(0.90))
                         .frame(width: max(0, proxy.size.width * fraction))
                 }
             }
-            .frame(height: 3)
+            .frame(height: height)
         }
     }
 }
@@ -234,88 +279,105 @@ private extension View {
     }
 }
 
-/// Spotify-style Small Widget (2×2): artwork upper-left, original BitChord icon upper-right,
-/// title & artist lower-left, large circular Play/Pause lower-right over dynamic artwork colors.
+/// Spotify-style Small Widget (2×2): responsive large artwork upper-left, BitChord badge
+/// upper-right, 2-line title + artist lower-left, circular Play/Pause lower-right, subtle progress bar.
 struct CompactWidgetView: View {
     var snapshot: NowPlayingSnapshot?
     var art: WidgetArt?
     var canvas: WidgetCanvas = .widgetKit
+    var forcedRenderingMode: WidgetRenderingMode? = nil
 
     var body: some View {
         let face = WidgetFace(snapshot)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top) {
-                WidgetArtTile(image: art?.cover, cornerRadius: 8)
-                    .frame(width: 58, height: 58)
-                    .accessibilityLabel(SharedStrings.widgetArtwork)
-                Spacer(minLength: 8)
-                WidgetBrandLogo(size: 22)
-            }
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height)
+            let artSize = min(84, max(58, (side * 0.46).rounded()))
+            let buttonSize: CGFloat = side < 145 ? 32 : 36
 
-            Spacer(minLength: 8)
-
-            HStack(alignment: .bottom, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(face.title)
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(face.hasTrack ? 1 : 2)
-                        .truncationMode(.tail)
-                    if face.hasTrack, let artist = face.artist {
-                        Text(artist)
-                            .font(.system(size: 12, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.75))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top) {
+                    WidgetArtTile(image: art?.cover, cornerRadius: 8, forcedRenderingMode: forcedRenderingMode)
+                        .frame(width: artSize, height: artSize)
+                        .accessibilityLabel(SharedStrings.widgetArtwork)
+                    Spacer(minLength: 6)
+                    WidgetBrandLogo(size: 20, forcedRenderingMode: forcedRenderingMode)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
 
-                WidgetCircularPlayButton(
-                    symbol: face.toggleSymbol,
-                    label: face.toggleLabel,
-                    isLive: face.hasTrack,
-                    size: 38
-                )
+                Spacer(minLength: 4)
+
+                HStack(alignment: .bottom, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text(face.title)
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                            .lineSpacing(-1.5)
+                            .truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if face.hasTrack, let artist = face.artist {
+                            Text(artist)
+                                .font(.system(size: 11.5, weight: .regular))
+                                .foregroundStyle(.white.opacity(0.76))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    WidgetCircularPlayButton(
+                        symbol: face.toggleSymbol,
+                        label: face.toggleLabel,
+                        isLive: face.hasTrack,
+                        size: buttonSize,
+                        forcedRenderingMode: forcedRenderingMode
+                    )
+                }
+
+                if face.hasTrack, (snapshot?.durationMs ?? 0) > 0 {
+                    WidgetProgressBar(snapshot: snapshot, height: 2)
+                        .padding(.top, 5)
+                }
             }
+            .padding(12)
+            .frame(width: geo.size.width, height: geo.size.height)
         }
-        .padding(14)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .widgetBackground(canvas) {
-            WidgetAdaptiveBackground(colors: snapshot?.backgroundColors)
+            WidgetAdaptiveBackground(colors: snapshot?.backgroundColors, forcedRenderingMode: forcedRenderingMode)
         }
         .widgetURL(SharedConstants.openPlayerURL)
     }
 }
 
 /// Spotify-style Medium Widget (4×2): upper artwork + title/artist + circular Play/Pause +
-/// original BitChord icon, middle progress indicator, lower 4 recently played artwork tiles.
+/// BitChord badge, middle progress indicator, lower 4 recently played artwork tiles.
 struct WideWidgetView: View {
     var snapshot: NowPlayingSnapshot?
     var art: WidgetArt?
     var recentArt: [String: UIImage] = [:]
     var canvas: WidgetCanvas = .widgetKit
+    var forcedRenderingMode: WidgetRenderingMode? = nil
 
     var body: some View {
         let face = WidgetFace(snapshot)
         let recents = Array((snapshot?.recentItems ?? []).prefix(4))
 
-        VStack(alignment: .leading, spacing: 8) {
-            // Upper section: artwork, title/artist, play/pause, BitChord app icon
+        VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 10) {
-                WidgetArtTile(image: art?.cover, cornerRadius: 8)
-                    .frame(width: 48, height: 48)
+                WidgetArtTile(image: art?.cover, cornerRadius: 8, forcedRenderingMode: forcedRenderingMode)
+                    .frame(width: 50, height: 50)
                     .accessibilityLabel(SharedStrings.widgetArtwork)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1.5) {
                     Text(face.title)
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(.white)
-                        .lineLimit(1)
+                        .lineLimit(face.hasTrack ? 2 : 1)
+                        .lineSpacing(-1.5)
                     if face.hasTrack, let artist = face.artist {
                         Text(artist)
-                            .font(.system(size: 12, weight: .regular))
-                            .foregroundStyle(.white.opacity(0.75))
+                            .font(.system(size: 11.5, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.76))
                             .lineLimit(1)
                     }
                 }
@@ -325,29 +387,28 @@ struct WideWidgetView: View {
                     symbol: face.toggleSymbol,
                     label: face.toggleLabel,
                     isLive: face.hasTrack,
-                    size: 36
+                    size: 36,
+                    forcedRenderingMode: forcedRenderingMode
                 )
 
-                WidgetBrandLogo(size: 22)
+                WidgetBrandLogo(size: 20, forcedRenderingMode: forcedRenderingMode)
                     .frame(maxHeight: .infinity, alignment: .top)
             }
 
-            // Middle section: playback progress indicator + subtle separator
-            VStack(spacing: 6) {
-                WidgetProgressBar(snapshot: snapshot)
+            VStack(spacing: 5) {
+                WidgetProgressBar(snapshot: snapshot, height: 2.5)
                 Rectangle()
                     .fill(.white.opacity(0.12))
                     .frame(height: 0.5)
             }
 
-            // Lower section: 4 recently played tiles with real cached artwork & deep links
             HStack(spacing: 10) {
                 ForEach(0..<4, id: \.self) { index in
                     if index < recents.count {
                         let item = recents[index]
                         let url = URL(string: item.deepLinkURL) ?? SharedConstants.openPlayerURL
                         Link(destination: url) {
-                            WidgetArtTile(image: recentArt[item.id], cornerRadius: 8)
+                            WidgetArtTile(image: recentArt[item.id], cornerRadius: 8, forcedRenderingMode: forcedRenderingMode)
                                 .frame(maxWidth: .infinity)
                                 .aspectRatio(1, contentMode: .fit)
                         }
@@ -363,10 +424,10 @@ struct WideWidgetView: View {
             }
             .frame(maxHeight: 46)
         }
-        .padding(14)
+        .padding(12)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .widgetBackground(canvas) {
-            WidgetAdaptiveBackground(colors: snapshot?.backgroundColors)
+            WidgetAdaptiveBackground(colors: snapshot?.backgroundColors, forcedRenderingMode: forcedRenderingMode)
         }
         .widgetURL(SharedConstants.openPlayerURL)
     }
@@ -377,6 +438,7 @@ struct PillWidgetView: View {
     var snapshot: NowPlayingSnapshot?
     var art: WidgetArt?
     var canvas: WidgetCanvas = .widgetKit
+    @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
         let face = WidgetFace(snapshot)
@@ -417,15 +479,28 @@ struct PillWidgetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .widgetBackground(canvas) {
-            ZStack {
-                if let art {
-                    Image(uiImage: art.body).resizableWidgetFullColor()
-                } else {
-                    WidgetAdaptiveBackground(colors: snapshot?.backgroundColors)
+            if renderingMode == .accented {
+                Color.clear
+            } else {
+                ZStack {
+                    if let art {
+                        if #available(iOS 18.0, *) {
+                            Image(uiImage: art.body)
+                                .resizable()
+                                .widgetAccentedRenderingMode(.fullColor)
+                                .scaledToFill()
+                        } else {
+                            Image(uiImage: art.body)
+                                .resizable()
+                                .scaledToFill()
+                        }
+                    } else {
+                        WidgetAdaptiveBackground(colors: snapshot?.backgroundColors)
+                    }
+                    Color.black.opacity(0.12)
                 }
-                Color.black.opacity(0.12)
+                .accessibilityHidden(true)
             }
-            .accessibilityHidden(true)
         }
         .widgetURL(SharedConstants.openPlayerURL)
     }

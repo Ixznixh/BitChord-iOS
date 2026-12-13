@@ -661,49 +661,108 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
         }
     }
 
-    /// Extracts contrast-safe dominant primary and secondary background colors from `image`.
-    static func extractColors(from image: UIImage) -> WidgetPaletteColors {
-        let size = CGSize(width: 16, height: 16)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
-        let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        guard let cg = small.cgImage,
-              let provider = cg.dataProvider,
-              let data = provider.data,
-              let bytes = CFDataGetBytePtr(data) else { return .fallback }
-        let bpp = cg.bitsPerPixel / 8
-        let bpr = cg.bytesPerRow
-        guard bpp >= 3 else { return .fallback }
+    /// Extracts rich, vibrant, contrast-safe dominant colors from `image` (matching Spotify's
+    /// adaptive widget cards) using explicit RGBA byte order and hue-saturation binning.
+    nonisolated static func extractColors(from image: UIImage) -> WidgetPaletteColors {
+        let side = 24
+        guard let cgSource = image.cgImage,
+              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(
+                  data: nil,
+                  width: side,
+                  height: side,
+                  bitsPerComponent: 8,
+                  bytesPerRow: side * 4,
+                  space: colorSpace,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+              )
+        else { return .fallback }
 
-        var topR = 0.0, topG = 0.0, topB = 0.0, topCount = 0.0
-        var botR = 0.0, botG = 0.0, botB = 0.0, botCount = 0.0
-        for y in 0..<cg.height {
-            for x in 0..<cg.width {
-                let offset = y * bpr + x * bpp
-                let r = Double(bytes[offset]) / 255.0
-                let g = Double(bytes[offset + 1]) / 255.0
-                let b = Double(bytes[offset + 2]) / 255.0
-                if y < cg.height / 2 {
-                    topR += r; topG += g; topB += b; topCount += 1
-                } else {
-                    botR += r; botG += g; botB += b; botCount += 1
-                }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cgSource, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let rawBytes = ctx.data else { return .fallback }
+        let pixels = rawBytes.bindMemory(to: UInt8.self, capacity: side * side * 4)
+
+        struct Bucket {
+            var weight = 0.0
+            var r = 0.0
+            var g = 0.0
+            var b = 0.0
+        }
+        let bucketCount = 24
+        var buckets = Array(repeating: Bucket(), count: bucketCount)
+        var allR = 0.0, allG = 0.0, allB = 0.0, allCount = 0.0
+
+        for i in 0..<(side * side) {
+            let off = i * 4
+            let a = Double(pixels[off + 3]) / 255.0
+            guard a > 0.2 else { continue }
+            let r = min(1.0, Double(pixels[off]) / 255.0 / a)
+            let g = min(1.0, Double(pixels[off + 1]) / 255.0 / a)
+            let b = min(1.0, Double(pixels[off + 2]) / 255.0 / a)
+
+            allR += r; allG += g; allB += b; allCount += 1
+
+            let maxC = max(r, g, b)
+            let minC = min(r, g, b)
+            let delta = maxC - minC
+            let v = maxC
+            let s = maxC > 0 ? (delta / maxC) : 0
+            // Ignore crushed blacks and blown whites when scoring dominant hue clusters.
+            guard v >= 0.14, v <= 0.94 else { continue }
+
+            var hue = 0.0
+            if delta > 0.0001 {
+                if maxC == r { hue = ((g - b) / delta).truncatingRemainder(dividingBy: 6.0) }
+                else if maxC == g { hue = (b - r) / delta + 2.0 }
+                else { hue = (r - g) / delta + 4.0 }
+                hue /= 6.0
+                if hue < 0 { hue += 1.0 }
             }
+            let idx = min(bucketCount - 1, max(0, Int(hue * Double(bucketCount))))
+            let weight = (0.10 + s * s * 3.0) * (1.0 - abs(v - 0.55) * 0.45)
+            buckets[idx].weight += weight
+            buckets[idx].r += r * weight
+            buckets[idx].g += g * weight
+            buckets[idx].b += b * weight
         }
-        func clampDark(_ r: Double, _ g: Double, _ b: Double) -> (Double, Double, Double) {
-            let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
-            let maxLum = 0.34
-            let scale = lum > maxLum ? (maxLum / lum) : 1.0
-            return (max(0.06, r * scale), max(0.06, g * scale), max(0.08, b * scale))
+
+        let best = buckets.max { $0.weight < $1.weight }
+        var baseR: Double, baseG: Double, baseB: Double
+        if let best, best.weight > 0 {
+            baseR = best.r / best.weight
+            baseG = best.g / best.weight
+            baseB = best.b / best.weight
+        } else if allCount > 0 {
+            baseR = allR / allCount
+            baseG = allG / allCount
+            baseB = allB / allCount
+        } else {
+            return .fallback
         }
-        let (pr, pg, pb) = clampDark(topR / max(1, topCount), topG / max(1, topCount), topB / max(1, topCount))
-        let (sr, sg, sb) = clampDark((botR / max(1, botCount)) * 0.72, (botG / max(1, botCount)) * 0.72, (botB / max(1, botCount)) * 0.72)
+
+        // Convert winner to HSB so we preserve vivid chroma while bounding white-text luminance.
+        var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, alpha: CGFloat = 0
+        UIColor(red: baseR, green: baseG, blue: baseB, alpha: 1).getHue(&h, saturation: &s, brightness: &v, alpha: &alpha)
+        let richSat = s < 0.08 ? s : min(0.90, max(Double(s) * 1.15, 0.45))
+        let primaryBright = s < 0.08 ? 0.24 : min(0.56, max(Double(v) * 0.85, 0.36))
+        var pr: CGFloat = 0, pg: CGFloat = 0, pb: CGFloat = 0
+        UIColor(hue: h, saturation: richSat, brightness: primaryBright, alpha: 1).getRed(&pr, green: &pg, blue: &pb, alpha: &alpha)
+
+        let lum = 0.2126 * Double(pr) + 0.7152 * Double(pg) + 0.0722 * Double(pb)
+        let maxLum = 0.34
+        let clampScale = lum > maxLum ? (maxLum / lum) : 1.0
+        let finalPR = Double(pr) * clampScale
+        let finalPG = Double(pg) * clampScale
+        let finalPB = Double(pb) * clampScale
+
         return WidgetPaletteColors(
-            primaryRed: pr, primaryGreen: pg, primaryBlue: pb,
-            secondaryRed: sr, secondaryGreen: sg, secondaryBlue: sb
+            primaryRed: finalPR,
+            primaryGreen: finalPG,
+            primaryBlue: finalPB,
+            secondaryRed: max(0.05, finalPR * 0.68),
+            secondaryGreen: max(0.05, finalPG * 0.68),
+            secondaryBlue: max(0.06, finalPB * 0.68)
         )
     }
 
