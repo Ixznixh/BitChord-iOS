@@ -174,6 +174,45 @@ public struct ArtworkPixels: Hashable, Sendable {
         return sumLuma / count < 12
     }
 
+    /// Samples a `kCVPixelFormatType_32BGRA` buffer on a uniform stride into a compact ``ArtworkPixels``
+    /// grid (`targetSide` along the longest edge), avoiding GPU/CoreImage round trips per frame.
+    public init?(bgraBuffer baseAddress: UnsafeRawPointer, width: Int, height: Int, bytesPerRow: Int, fittingLongestSide targetSide: Int = 24) {
+        guard width > 0, height > 0, targetSide > 0, bytesPerRow >= width * 4 else { return nil }
+        let scale = Double(targetSide) / Double(max(width, height))
+        let outW = max(1, Int((Double(width) * scale).rounded()))
+        let outH = max(1, Int((Double(height) * scale).rounded()))
+        var argb = [UInt32](repeating: 0, count: outW * outH)
+        let bytes = baseAddress.assumingMemoryBound(to: UInt8.self)
+        for oy in 0..<outH {
+            let sy = min(height - 1, (oy * height) / outH)
+            let rowPtr = bytes.advanced(by: sy * bytesPerRow)
+            let rowOffset = oy * outW
+            for ox in 0..<outW {
+                let sx = min(width - 1, (ox * width) / outW)
+                let px = rowPtr.advanced(by: sx * 4)
+                let b = Int(px[0])
+                let g = Int(px[1])
+                let r = Int(px[2])
+                argb[rowOffset + ox] = opaqueARGB(red: r, green: g, blue: b)
+            }
+        }
+        self.init(width: outW, height: outH, argb: argb)
+    }
+
+    /// Mean per-channel delta against `other`, used to avoid redrawing backdrop meshes on static frames.
+    public func isVisuallySimilar(to other: ArtworkPixels, tolerance: Int = 5) -> Bool {
+        guard width == other.width, height == other.height, !argb.isEmpty else { return false }
+        var totalDelta = 0
+        for idx in argb.indices {
+            let a = argb[idx]
+            let b = other.argb[idx]
+            totalDelta += abs(redOf(a) - redOf(b))
+            totalDelta += abs(greenOf(a) - greenOf(b))
+            totalDelta += abs(blueOf(a) - blueOf(b))
+        }
+        return totalDelta < argb.count * 3 * tolerance
+    }
+
     // MARK: - Full-cover blur (ArtworkMeshBackdrop.kt)
 
     /// Three small box passes approximate a broad Gaussian at thumbnail scale.

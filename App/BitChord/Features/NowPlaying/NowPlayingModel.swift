@@ -57,6 +57,18 @@ final class NowPlayingModel {
     let mesh: ArtworkMeshModel
     let legacyPalette: MeshPaletteModel
     let tint: ArtworkTintModel
+    /// Live blurred frame synchronized with the playing Canvas clip when Lyrics, Queue, or Landscape
+    /// is visible, clearing cleanly back to nil when a static track takes over.
+    var liveBlurCGImage: CGImage?
+
+    func updateLiveCanvasBlur(from frame: ArtworkPixels) {
+        guard !frame.isLikelyBlackFrame else { return }
+        liveBlurCGImage = frame.boxBlurred(passes: 2).makeCGImage()
+    }
+
+    func clearLiveCanvasBlur() {
+        if liveBlurCGImage != nil { liveBlurCGImage = nil }
+    }
 
     var sheet: NowPlayingSheet?
     /// The lyrics for the playing track: read by the strip over the scrubber and, through the

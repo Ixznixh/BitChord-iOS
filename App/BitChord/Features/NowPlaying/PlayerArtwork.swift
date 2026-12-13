@@ -102,12 +102,19 @@ final class PlayerArtworkWarmer {
     private let images: ArtworkImageCache
     private let palettes: ArtworkPaletteCache
     private let delay: Duration
+    private let warmExtra: (@Sendable (Song) async -> Void)?
     private var pending: Task<Void, Never>?
 
-    init(images: ArtworkImageCache = .shared, palettes: ArtworkPaletteCache = .shared, delay: Duration = PlayerArtworkWarmer.settleDelay) {
+    init(
+        images: ArtworkImageCache = .shared,
+        palettes: ArtworkPaletteCache = .shared,
+        delay: Duration = PlayerArtworkWarmer.settleDelay,
+        warmExtra: (@Sendable (Song) async -> Void)? = nil
+    ) {
         self.images = images
         self.palettes = palettes
         self.delay = delay
+        self.warmExtra = warmExtra
     }
 
     /// The entries a skip back or forward lands on.
@@ -126,15 +133,20 @@ final class PlayerArtworkWarmer {
     }
 
     func warm(_ songs: [Song]) async {
-        let urls = songs.compactMap(PlayerArtworkLoader.url(for:))
         let size = ArtworkSize.player
-        for url in urls {
-            // Unsized, the key the player draws its cover from.
-            async let cover = images.image(for: url)
-            async let mesh = palettes.mesh(for: url, artPixels: size)
-            async let seed = palettes.seed(for: url, artPixels: size)
-            async let blur = palettes.blurredArtwork(for: url, artPixels: size)
-            _ = await (cover, mesh, seed, blur)
+        for song in songs {
+            guard !Task.isCancelled else { return }
+            if let url = PlayerArtworkLoader.url(for: song) {
+                // Unsized, the key the player draws its cover from.
+                async let cover = images.image(for: url)
+                async let mesh = palettes.mesh(for: url, artPixels: size)
+                async let seed = palettes.seed(for: url, artPixels: size)
+                async let blur = palettes.blurredArtwork(for: url, artPixels: size)
+                _ = await (cover, mesh, seed, blur)
+            }
+            if let warmExtra, !Task.isCancelled {
+                await warmExtra(song)
+            }
         }
     }
 }

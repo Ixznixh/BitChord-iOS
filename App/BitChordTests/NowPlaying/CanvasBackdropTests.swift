@@ -163,4 +163,68 @@ final class CanvasBackdropTests: XCTestCase {
         XCTAssertEqual(frames, 0, "nothing is read off a clip that never displayed")
         view.tearDown()
     }
+
+    // MARK: Real-time BGRA frame capture & snappy crossfade
+
+    func testDirectBGBufferSamplingPreservesColoursAcrossStride() throws {
+        let width = 8
+        let height = 8
+        let bytesPerRow = 40 // intentional 8-byte alignment padding beyond 8*4
+        var bytes = [UInt8](repeating: 0, count: bytesPerRow * height)
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = y * bytesPerRow + x * 4
+                // Top half red (BGRA: B=20, G=40, R=220), bottom half blue (BGRA: B=230, G=60, R=30)
+                if y < height / 2 {
+                    bytes[offset] = 20
+                    bytes[offset + 1] = 40
+                    bytes[offset + 2] = 220
+                    bytes[offset + 3] = 255
+                } else {
+                    bytes[offset] = 230
+                    bytes[offset + 1] = 60
+                    bytes[offset + 2] = 30
+                    bytes[offset + 3] = 255
+                }
+            }
+        }
+        let sampled = try XCTUnwrap(bytes.withUnsafeBytes { raw in
+            ArtworkPixels(bgraBuffer: raw.baseAddress!, width: width, height: height, bytesPerRow: bytesPerRow, fittingLongestSide: 4)
+        })
+        XCTAssertEqual(sampled.width, 4)
+        XCTAssertEqual(sampled.height, 4)
+        let topPixel = sampled.pixel(x: 1, y: 0)
+        let bottomPixel = sampled.pixel(x: 1, y: 3)
+        XCTAssertGreaterThan(redOf(topPixel), 180)
+        XCTAssertGreaterThan(blueOf(bottomPixel), 180)
+        XCTAssertTrue(sampled.isVisuallySimilar(to: sampled))
+    }
+
+    func testLiveCanvasFrameUpdatesMeshTintAndUsesSnappyCrossfadeDuration() throws {
+        let cache = ArtworkPaletteCache(loader: SolidColourArtworkLoader(colours: [:]), retryDelay: 0)
+        let model = NowPlayingModel(palettes: cache)
+        let pixelsA = solid(0xFFD0_3020, width: 24, height: 24)
+        let pixelsB = solid(0xFF20_90E0, width: 24, height: 24)
+
+        XCTAssertFalse(pixelsA.isVisuallySimilar(to: pixelsB))
+
+        model.mesh.receiveCanvasFrameSync(pixelsA)
+        model.tint.receiveCanvasFrameSync(pixelsA)
+        let meshA = try XCTUnwrap(model.mesh.mesh)
+        XCTAssertEqual(model.mesh.transitionDuration, ArtworkMeshBackdropStyle.canvasFadeDuration, accuracy: 1e-6)
+        XCTAssertNotNil(model.tint.seed)
+
+        model.mesh.receiveCanvasFrameSync(solid(0xFF00_0000, width: 24, height: 24))
+        XCTAssertEqual(model.mesh.mesh, meshA, "black frame must not clear live mesh")
+
+        model.mesh.receiveCanvasFrameSync(pixelsB)
+        let meshB = try XCTUnwrap(model.mesh.mesh)
+        XCTAssertNotEqual(meshA, meshB)
+
+        var fade = PlayerMeshFade()
+        fade.receive(meshA, at: 0, reduceMotion: false, duration: PlayerMeshFade.liveFrameDuration)
+        fade.receive(meshB, at: 1.0, reduceMotion: false, duration: PlayerMeshFade.liveFrameDuration)
+        XCTAssertTrue(fade.isSettled(at: 1.0 + PlayerMeshFade.liveFrameDuration))
+        XCTAssertLessThan(PlayerMeshFade.liveFrameDuration, 0.25)
+    }
 }

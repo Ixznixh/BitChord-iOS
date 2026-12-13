@@ -630,6 +630,10 @@ enum L10n {
     static func hourPm(_ a1: Int) -> String { String(format: tr("hour_pm"), locale: LanguageBundle.locale, a1) }
     /// %1$dh %2$dm
     static func hoursMinutesShort(_ a1: Int, _ a2: Int) -> String { String(format: tr("hours_minutes_short"), locale: LanguageBundle.locale, a1, a2) }
+    /// Immersive Lock Screen Artwork
+    static var immersiveLockScreenArtwork: String { tr("immersive_lock_screen_artwork") }
+    /// Displays full-bleed animated cover artwork on the Lock Screen for every song
+    static var immersiveLockScreenArtworkSubtitle: String { tr("immersive_lock_screen_artwork_subtitle") }
     /// Image cache cleared
     static var imageCacheCleared: String { tr("image_cache_cleared") }
     /// Import a backup?

@@ -19,7 +19,7 @@ struct NowPlayingSquareWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: Self.kind, provider: NowPlayingProvider()) { entry in
-            CompactWidgetView(snapshot: entry.snapshot, art: entry.art)
+            CompactWidgetView(snapshot: entry.snapshot, art: entry.art, entryDate: entry.date)
         }
         .configurationDisplayName(SharedStrings.widgetSquareLabel)
         .description(SharedStrings.widgetSquareDescription)
@@ -35,7 +35,7 @@ struct NowPlayingWideWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: Self.kind, provider: NowPlayingProvider()) { entry in
-            WideWidgetView(snapshot: entry.snapshot, art: entry.art, recentArt: entry.recentArt)
+            WideWidgetView(snapshot: entry.snapshot, art: entry.art, recentArt: entry.recentArt, entryDate: entry.date)
         }
         .configurationDisplayName(SharedStrings.widgetWideLabel)
         .description(SharedStrings.widgetWideDescription)

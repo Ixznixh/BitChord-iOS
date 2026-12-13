@@ -25,6 +25,7 @@ struct PlayerMeshBackdrop: View {
     var seam: CGFloat = 0
     var reduceBlur = false
     var reduceMotion = false
+    var fadeDuration: TimeInterval = PlayerMeshFade.duration
 
     @State private var fade = PlayerMeshFade()
 
@@ -46,12 +47,12 @@ struct PlayerMeshBackdrop: View {
         }
         .accessibilityHidden(true)
         .onChange(of: mesh, initial: true) { _, next in
-            fade.receive(next, at: Date.timeIntervalSinceReferenceDate, reduceMotion: reduceMotion)
+            fade.receive(next, at: Date.timeIntervalSinceReferenceDate, reduceMotion: reduceMotion, duration: fadeDuration)
         }
         .task(id: fade.incoming?.id) {
             // Collapses a finished fade to one layer, which also stops the timeline.
             guard fade.incoming != nil else { return }
-            try? await Task.sleep(for: .seconds(PlayerMeshFade.duration + 0.05))
+            try? await Task.sleep(for: .seconds(fade.activeDuration + 0.04))
             guard !Task.isCancelled else { return }
             fade.settle(at: Date.timeIntervalSinceReferenceDate)
         }
@@ -109,15 +110,17 @@ struct PlayerScrimGradient: View {
 struct PlayerArtworkBlurBackdrop: View {
     let url: URL?
     let palettes: ArtworkPaletteCache
+    var liveImage: CGImage? = nil
 
     @State private var image: CGImage?
     @State private var shownURL: URL?
 
     /// Starts on the cached blur when there is one, so a player reopened on the lyrics or the queue
     /// paints it on its first frame rather than the floor colour until the task runs.
-    init(url: URL?, palettes: ArtworkPaletteCache) {
+    init(url: URL?, palettes: ArtworkPaletteCache, liveImage: CGImage? = nil) {
         self.url = url
         self.palettes = palettes
+        self.liveImage = liveImage
         let cached = url.flatMap(palettes.cachedBlurredArtwork(for:))?.makeCGImage()
         _image = State(initialValue: cached)
         _shownURL = State(initialValue: cached == nil ? nil : url)
@@ -127,22 +130,26 @@ struct PlayerArtworkBlurBackdrop: View {
         // The cover hangs in an overlay of the flexible base colour: a filled image laid out
         // directly would size the surface to the picture (wider than a portrait window) and push
         // everything beside it off screen.
+        let shown = liveImage ?? image
         ArtworkMeshBackdropStyle.fallback.color
             .overlay {
-                if let image {
-                    Image(decorative: image, scale: 1)
+                if let shown {
+                    Image(decorative: shown, scale: 1)
                         .resizable()
                         .interpolation(.medium)
                         .scaledToFill()
                         .transition(.opacity)
-                        .id(shownURL)
+                        .id(liveImage != nil ? "live" : (shownURL?.absoluteString ?? "static"))
                 }
             }
             .overlay(PlayerScrimGradient(stops: ArtworkBlur.scrimStops))
             .clipped()
         .ignoresSafeArea()
         .accessibilityHidden(true)
-        .animation(.easeOut(duration: ArtworkBlur.imageFadeDuration), value: shownURL)
+        .animation(
+            .easeOut(duration: liveImage != nil ? ArtworkMeshBackdropStyle.canvasFadeDuration : ArtworkBlur.imageFadeDuration),
+            value: liveImage.map { ObjectIdentifier($0).hashValue } ?? shownURL?.hashValue ?? 0
+        )
         .task(id: url) {
             guard let url else {
                 // A track with no cover shows the floor, not the last track's.
@@ -173,6 +180,7 @@ struct PlayerLegacyMeshBackdrop: View {
     let palette: MeshPalette
     let trackKey: String?
     var reduceMotion = false
+    var fadeDuration: TimeInterval = MeshGradientMotion.colorFadeDuration
 
     @State private var phase: Double = 0
 
@@ -189,7 +197,7 @@ struct PlayerLegacyMeshBackdrop: View {
             .clipped()
         }
         .overlay(PlayerScrimGradient(stops: MeshGradientLayout.scrimStops))
-        .animation(reduceMotion ? nil : .easeInOut(duration: MeshGradientMotion.colorFadeDuration), value: palette)
+        .animation(reduceMotion ? nil : .easeInOut(duration: fadeDuration), value: palette)
         .accessibilityHidden(true)
         .onChange(of: trackKey, initial: true) {
             guard !reduceMotion else { return }

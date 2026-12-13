@@ -73,6 +73,12 @@ public final class ArtworkTintModel {
         guard url == artworkURL, let found else { return }
         seed = found
     }
+
+    /// Updates top-band luminance and palette tint synchronously from a compact Canvas frame.
+    public func receiveCanvasFrameSync(_ frame: ArtworkPixels) {
+        guard !frame.isLikelyBlackFrame, let computed = ArtworkSeed(pixels: frame) else { return }
+        seed = computed
+    }
 }
 
 /// The mesh the player's backdrop should show — `rememberArtworkMesh`.
@@ -96,6 +102,8 @@ public final class ArtworkMeshModel {
     @ObservationIgnored private var meshURL: URL?
 
     public private(set) var mesh: ArtworkMesh?
+    /// Crossfade duration matching the origin of the current `mesh` (track change vs live video frame).
+    public private(set) var transitionDuration: TimeInterval = ArtworkMeshCrossfade.fadeDuration
 
     public init(cache: ArtworkPaletteCache) {
         self.cache = cache
@@ -113,6 +121,7 @@ public final class ArtworkMeshModel {
     /// Switches to `url` (and `trackID`) and reads its mesh if needed. Call from
     /// `.task(id: …)` keyed on both.
     public func load(_ url: URL?, trackID: String? = nil, artPixels: Int = ArtworkPaletteCache.defaultArtPixels) async {
+        transitionDuration = ArtworkMeshCrossfade.fadeDuration
         if trackID != self.trackID {
             self.trackID = trackID
             mesh = nil
@@ -132,9 +141,21 @@ public final class ArtworkMeshModel {
         let found = await cache.mesh(for: url, artPixels: artPixels)
         guard url == artworkURL, meshURL != url else { return }
         if let found {
+            transitionDuration = ArtworkMeshCrossfade.fadeDuration
             mesh = found
         }
         meshURL = url
+    }
+
+    /// Synchronously extracts a Canvas frame mesh with zero async task-hop latency when `frame` is
+    /// already compactly sampled, keeping video scene cuts in sync with backdrop gradients.
+    public func receiveCanvasFrameSync(_ frame: ArtworkPixels) {
+        guard !frame.isLikelyBlackFrame else { return }
+        let seed = ArtworkMesh.seed(forArtworkURL: artworkURL?.absoluteString)
+        guard let computed = ArtworkMesh(pixels: frame, seed: seed) else { return }
+        transitionDuration = ArtworkMeshBackdropStyle.canvasFadeDuration
+        mesh = computed
+        meshURL = artworkURL
     }
 
     /// A frame grabbed off a playing Canvas clip takes over: a clip is often
@@ -143,6 +164,10 @@ public final class ArtworkMeshModel {
     /// mesh kept. Not cached — the next frame is a different picture.
     public func receiveCanvasFrame(_ frame: ArtworkPixels) async {
         if frame.isLikelyBlackFrame { return }
+        if max(frame.width, frame.height) <= 32 {
+            receiveCanvasFrameSync(frame)
+            return
+        }
         let seed = ArtworkMesh.seed(forArtworkURL: artworkURL?.absoluteString)
         let url = artworkURL
         let computed = await Task.detached(priority: .userInitiated) {
@@ -150,6 +175,7 @@ public final class ArtworkMeshModel {
         }.value
         guard url == artworkURL else { return }
         if let computed {
+            transitionDuration = ArtworkMeshBackdropStyle.canvasFadeDuration
             mesh = computed
         }
         meshURL = url
@@ -169,6 +195,7 @@ public final class MeshPaletteModel {
     @ObservationIgnored private var loaded = false
 
     public private(set) var palette: MeshPalette = .fallback
+    public private(set) var transitionDuration: TimeInterval = MeshGradientMotion.colorFadeDuration
 
     public init(cache: ArtworkPaletteCache) {
         self.cache = cache
@@ -185,6 +212,7 @@ public final class MeshPaletteModel {
     /// Switches to `url` and reads it, at `artPixels` when the surface draws the cover at a size
     /// (see ``ArtworkPaletteCache/meshPalette(for:artPixels:)``). Call from `.task(id: url)`.
     public func load(_ url: URL?, artPixels: Int? = nil) async {
+        transitionDuration = MeshGradientMotion.colorFadeDuration
         if url != artworkURL {
             artworkURL = url
             let cached = url.flatMap(cache.cachedMeshPalette(for:))
@@ -195,19 +223,33 @@ public final class MeshPaletteModel {
         let found = await cache.meshPalette(for: url, artPixels: artPixels)
         // `loaded` also means a canvas frame got here first and keeps its colours.
         guard url == artworkURL, !loaded, let found else { return }
+        transitionDuration = MeshGradientMotion.colorFadeDuration
         palette = found
         loaded = true
+    }
+
+    /// Synchronously quantizes a compact Canvas frame so legacy blob mesh follows scene changes live.
+    public func receiveCanvasFrameSync(_ frame: ArtworkPixels) {
+        guard !frame.isLikelyBlackFrame else { return }
+        transitionDuration = ArtworkMeshBackdropStyle.canvasFadeDuration
+        palette = MeshPalette(pixels: frame)
+        loaded = artworkURL != nil
     }
 
     /// A Canvas frame is quantised the same way and takes over, crossfading in
     /// exactly like a track skip. Near-black frames are ignored.
     public func receiveCanvasFrame(_ frame: ArtworkPixels) async {
         if frame.isLikelyBlackFrame { return }
+        if max(frame.width, frame.height) <= 32 {
+            receiveCanvasFrameSync(frame)
+            return
+        }
         let url = artworkURL
         let colors = await Task.detached(priority: .userInitiated) {
             MeshPalette(pixels: frame)
         }.value
         guard url == artworkURL else { return }
+        transitionDuration = ArtworkMeshBackdropStyle.canvasFadeDuration
         palette = colors
         // The still sleeve must not replace the clip's colours when its read lands later, as
         // ``ArtworkMeshModel`` guards with `meshURL`.

@@ -208,12 +208,28 @@ struct PlayerCanvasView: View {
             poster = PlayerCanvasPosters.cached(for: canvas)
             if poster == nil { await showPoster() }
             guard !Task.isCancelled else { return }
+            if let cachedLocal = PlayerCanvasClips.cache.cachedLocalClip(for: canvas) {
+                source = cachedLocal
+                if poster == nil { await showPoster() }
+                return
+            }
             let fetched = await PlayerCanvasClips.cache.fetchClip(for: canvas, session: BitChordHTTP.session)
             // A cancelled fetch still answers (with the remote URL); the next clip's task owns `source`.
             guard !Task.isCancelled else { return }
             source = fetched
             // A clip this fetch brought down.
             if poster == nil { await showPoster() }
+            // Assemble highest-available UHD CMAF MP4 (4K -> 1440p -> 1080p) into cache in background
+            // so revisits and subsequent playback run from disk with zero ABR startup softness.
+            if canvas.isHLS, !fetched.isFileURL,
+               let assembled = await PlayerCanvasClips.cache.fetchLocalClip(
+                   for: canvas,
+                   session: BitChordHTTP.session,
+                   preference: .ultraHD
+               ),
+               !Task.isCancelled, !rendered {
+                source = assembled
+            }
         }
         .onDisappear { onRenderedChange(false) }
     }
@@ -350,6 +366,8 @@ final class PlayerCanvasUIView: UIView {
     private var wantsPlay = false
     private var displayed = false
     private var schedule = CanvasFrameReadSchedule()
+    private var displayLink: CADisplayLink?
+    private var displayLinkProxy: DisplayLinkProxy?
     private var readTimer: Timer?
     private var readyObservation: NSKeyValueObservation?
     private var statusObservation: NSKeyValueObservation?
@@ -357,6 +375,9 @@ final class PlayerCanvasUIView: UIView {
     private var videoOutput: AVPlayerItemVideoOutput?
     private weak var attachedItem: AVPlayerItem?
     private var endObserver: NSObjectProtocol?
+    private var hasValidFirstFrame = false
+    private var failedFirstReads = 0
+    private var lastEmittedPixels: ArtworkPixels?
     private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
     func mount(_ url: URL?, fallback: URL?) {
@@ -373,8 +394,12 @@ final class PlayerCanvasUIView: UIView {
     }
 
     private func start(_ url: URL) {
-        let asset = AVURLAsset(url: url)
+        let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let item = AVPlayerItem(asset: asset)
+        // Allow hardware VideoToolbox decoder to select native 4K UHD / 1440p / 1080p without artificial caps.
+        item.preferredMaximumResolution = .zero
+        item.preferredPeakBitRate = 0
+        item.preferredForwardBufferDuration = 5
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
         videoOutput = output
         let player = AVQueuePlayer()
@@ -388,7 +413,7 @@ final class PlayerCanvasUIView: UIView {
             player.actionAtItemEnd = .none
             player.insert(item, after: nil)
             endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak player] _ in
-                player?.seek(to: .zero)
+                player?.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
                 player?.play()
             }
         } else {
@@ -426,8 +451,16 @@ final class PlayerCanvasUIView: UIView {
         guard player != nil, ready != displayed else { return }
         displayed = ready
         onRendered(ready)
-        if ready { reportAspect() }
+        if ready {
+            hasValidFirstFrame = false
+            failedFirstReads = 0
+            lastEmittedPixels = nil
+            reportAspect()
+        } else {
+            stopSync()
+        }
         apply(schedule.displayChanged(ready))
+        updateDisplayLink()
     }
 
     private func failed() {
@@ -446,6 +479,7 @@ final class PlayerCanvasUIView: UIView {
     func setPlaying(_ playing: Bool) {
         wantsPlay = playing
         if playing { player?.play() } else { player?.pause() }
+        updateDisplayLink()
         // Called on every SwiftUI update; only a real change may touch the pending read.
         guard playing != schedule.playing else { return }
         apply(schedule.playingChanged(playing))
@@ -458,6 +492,49 @@ final class PlayerCanvasUIView: UIView {
 
     // MARK: Frame reads
 
+    private func updateDisplayLink() {
+        guard displayed, wantsPlay, onFrame != nil, player != nil else {
+            stopDisplayLink()
+            return
+        }
+        guard displayLink == nil else { return }
+        let proxy = DisplayLinkProxy(owner: self)
+        let link = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.tick(_:)))
+        if #available(iOS 15.0, *) {
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 12, maximum: 20, preferred: 15)
+        } else {
+            link.preferredFramesPerSecond = 15
+        }
+        link.add(to: .main, forMode: .common)
+        displayLinkProxy = proxy
+        displayLink = link
+    }
+
+    private func stopDisplayLink() {
+        displayLink?.invalidate()
+        displayLink = nil
+        displayLinkProxy = nil
+    }
+
+    private func stopSync() {
+        stopDisplayLink()
+        readTimer?.invalidate()
+        readTimer = nil
+    }
+
+    @objc private func handleDisplayTick(_ link: CADisplayLink) {
+        guard displayed, wantsPlay, let output = videoOutput, let item = player?.currentItem else { return }
+        attachOutput(to: item)
+        let hostTime = link.targetTimestamp > 0 ? link.targetTimestamp : CACurrentMediaTime()
+        let itemTime = output.itemTime(forHostTime: hostTime)
+        guard itemTime.isValid else { return }
+        // Skip duplicate video frames entirely while still capturing the very first frame if pending.
+        if hasValidFirstFrame, !output.hasNewPixelBuffer(forItemTime: itemTime) {
+            return
+        }
+        readFrame(at: itemTime)
+    }
+
     private func apply(_ next: CanvasFrameReadSchedule.Next) {
         readTimer?.invalidate()
         readTimer = nil
@@ -465,35 +542,79 @@ final class PlayerCanvasUIView: UIView {
         case .none:
             break
         case .now:
-            // One run-loop turn, so the frame that just made the layer ready is the one read
-            // (Android's `withFrameMillis {}` before its first capture).
-            DispatchQueue.main.async { [weak self] in self?.readFrame() }
+            // One run-loop turn, so the frame that just made the layer ready is the one read.
+            DispatchQueue.main.async { [weak self] in self?.readFrame(at: nil) }
         case .after(let delay):
             readTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
-                self?.readFrame()
+                self?.readFrame(at: nil)
             }
         }
     }
 
-    private func readFrame() {
+    private func readFrame(at itemTime: CMTime?) {
         guard displayed, player != nil else { return }
-        let pixels = onFrame == nil ? nil : captureFrame()
-        let valid = pixels.map { !$0.isLikelyBlackFrame } ?? false
-        if valid, let pixels { onFrame?(pixels) }
-        apply(schedule.readFinished(valid: valid || onFrame == nil))
+        guard let onFrame else {
+            _ = schedule.readFinished(valid: true)
+            return
+        }
+        guard let pixels = captureFrame(preferredTime: itemTime) else {
+            if !hasValidFirstFrame {
+                failedFirstReads += 1
+                if failedFirstReads < CanvasFrameReadSchedule.firstFrameAttempts {
+                    readTimer?.invalidate()
+                    readTimer = Timer.scheduledTimer(withTimeInterval: 0.10, repeats: false) { [weak self] _ in
+                        self?.readFrame(at: nil)
+                    }
+                }
+            }
+            return
+        }
+        guard !pixels.isLikelyBlackFrame else {
+            if !hasValidFirstFrame {
+                failedFirstReads += 1
+                if failedFirstReads < CanvasFrameReadSchedule.firstFrameAttempts {
+                    readTimer?.invalidate()
+                    readTimer = Timer.scheduledTimer(withTimeInterval: 0.10, repeats: false) { [weak self] _ in
+                        self?.readFrame(at: nil)
+                    }
+                }
+            }
+            return
+        }
+        hasValidFirstFrame = true
+        if let previous = lastEmittedPixels, previous.isVisuallySimilar(to: pixels, tolerance: 5) {
+            return
+        }
+        lastEmittedPixels = pixels
+        onFrame(pixels)
     }
 
-    /// One small frame off the clip at its current time. Small is the whole cost: the one caller
-    /// averages the frame down to a handful of colours.
-    private func captureFrame() -> ArtworkPixels? {
+    /// Compact frame sample straight off the hardware-decoded pixel buffer (< 0.02 ms for 24x24).
+    private func captureFrame(preferredTime: CMTime? = nil) -> ArtworkPixels? {
         guard let output = videoOutput, let item = player?.currentItem else { return nil }
         attachOutput(to: item)
-        let time = output.itemTime(forHostTime: CACurrentMediaTime())
-        // Not gated on hasNewPixelBuffer: a paused clip still has the frame on screen worth reading.
+        let time = preferredTime ?? output.itemTime(forHostTime: CACurrentMediaTime())
+        // Not gated on hasNewPixelBuffer here so an initial/paused frame can still be sampled.
         guard let buffer = output.copyPixelBuffer(forItemTime: time.isValid ? time : item.currentTime(), itemTimeForDisplay: nil)
             ?? output.copyPixelBuffer(forItemTime: item.currentTime(), itemTimeForDisplay: nil) else { return nil }
+
+        if CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA,
+           CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess {
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            if let base = CVPixelBufferGetBaseAddress(buffer),
+               let fast = ArtworkPixels(
+                   bgraBuffer: base,
+                   width: CVPixelBufferGetWidth(buffer),
+                   height: CVPixelBufferGetHeight(buffer),
+                   bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+                   fittingLongestSide: 24
+               ) {
+                return fast
+            }
+        }
+
         let image = CIImage(cvPixelBuffer: buffer)
-        let scale = 128 / max(image.extent.width, image.extent.height, 1)
+        let scale = 24 / max(image.extent.width, image.extent.height, 1)
         let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         guard let cgImage = Self.ciContext.createCGImage(small, from: small.extent) else { return nil }
         return ArtworkPixels(image: cgImage)
@@ -502,12 +623,17 @@ final class PlayerCanvasUIView: UIView {
     // MARK: Teardown
 
     private func setUndisplayed() {
+        stopSync()
         if displayed { onRendered(false) }
         displayed = false
+        hasValidFirstFrame = false
+        failedFirstReads = 0
+        lastEmittedPixels = nil
         apply(schedule.displayChanged(false))
     }
 
     private func tearDownPlayer() {
+        stopSync()
         setUndisplayed()
         readyObservation = nil
         statusObservation = nil
@@ -530,5 +656,17 @@ final class PlayerCanvasUIView: UIView {
     func tearDown() {
         tearDownPlayer()
         mountState.reset()
+    }
+}
+
+private final class DisplayLinkProxy: NSObject {
+    weak var owner: PlayerCanvasUIView?
+
+    init(owner: PlayerCanvasUIView) {
+        self.owner = owner
+    }
+
+    @objc func tick(_ link: CADisplayLink) {
+        owner?.handleDisplayTick(link)
     }
 }

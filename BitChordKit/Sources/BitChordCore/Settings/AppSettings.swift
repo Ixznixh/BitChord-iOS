@@ -331,6 +331,11 @@ public final class AppSettings {
         didSet { write(.fullBleedArtwork, fullBleedArtwork) }
     }
 
+    /// Edge-to-edge 3:4 animated Lock Screen artwork on supported iOS 26+ releases.
+    public var immersiveLockScreenArtwork: Bool = true {
+        didSet { write(.immersiveLockScreenArtwork, immersiveLockScreenArtwork) }
+    }
+
     /// v1.5's backdrop: four quantised blobs drifting behind the player. Off by default (a mostly
     /// black cover with a red stripe quantises to a red screen, and drifting blobs are a full-screen
     /// blur redrawn while they move); kept because people asked for the old look.
@@ -955,6 +960,7 @@ public final class AppSettings {
         onboardingCompleted = readBool(.onboardingCompleted, default: false)
         listenTogetherNickname = readString(.listenTogetherNickname) ?? ""
         fullBleedArtwork = readBool(.fullBleedArtwork, default: true)
+        immersiveLockScreenArtwork = readBool(.immersiveLockScreenArtwork, default: true)
         legacyMeshGradient = readBool(.legacyMeshGradient, default: false)
         lastPlayerScreen = readEnum(.lastPlayerScreen, default: .main)
 

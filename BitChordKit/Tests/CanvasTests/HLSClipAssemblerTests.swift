@@ -102,4 +102,52 @@ final class HLSClipAssemblerTests: XCTestCase {
             XCTAssertEqual(stub.requests.count, 3, "master, media, one file request")
         }
     }
+
+    func testOrderedVariantsPrioritizes4KThen1440pThen1080pOverLowerRungs() throws {
+        let variants = HLSClipAssembler.variants(master: try CanvasFixture.text("apple-motion-master.m3u8"), base: master)
+        let ordered = HLSClipAssembler.orderedVariantsForUHD(variants)
+        let best = try XCTUnwrap(ordered.first)
+        XCTAssertEqual(min(best.width, best.height), 2160, "native 4K UHD variant must be prioritized first")
+        XCTAssertEqual(best.bandwidth, 30_610_776, "highest-bitrate 4K stream must win bitrate ties")
+
+        let tieredMaster = """
+        #EXTM3U
+        #EXT-X-STREAM-INF:BANDWIDTH=2000000,CODECS="avc1.64001f",RESOLUTION=720x720
+        v720.m3u8
+        #EXT-X-STREAM-INF:BANDWIDTH=6000000,CODECS="avc1.640020",RESOLUTION=1080x1080
+        v1080.m3u8
+        #EXT-X-STREAM-INF:BANDWIDTH=12000000,CODECS="hvc1.2.20000000.H150.B0",RESOLUTION=1440x1440
+        v1440.m3u8
+        """
+        let tiered = HLSClipAssembler.variants(master: tieredMaster, base: master)
+        XCTAssertEqual(
+            HLSClipAssembler.orderedVariantsForUHD(tiered).map { min($0.width, $0.height) },
+            [1440, 1080, 720]
+        )
+    }
+
+    func testUHDAssemblyFallsBackDownResolutionLadderWhenHigherTierFails() async {
+        let stub = URLProtocolStub()
+        let playlist = URL(string: "https://mvod.itunes.apple.com/uhd/master.m3u8")!
+        stub.register(url: playlist, response: .text("""
+        #EXTM3U
+        #EXT-X-STREAM-INF:BANDWIDTH=24000000,CODECS="hvc1.2.20000000.H150.B0",RESOLUTION=2160x2160
+        tier2160.m3u8
+        #EXT-X-STREAM-INF:BANDWIDTH=11000000,CODECS="avc1.640020",RESOLUTION=1440x1440
+        tier1440.m3u8
+        """))
+        stub.register(host: "mvod.itunes.apple.com", path: "/uhd/tier2160.m3u8", response: .status(503))
+        stub.register(host: "mvod.itunes.apple.com", path: "/uhd/tier1440.m3u8", response: .text("""
+        #EXTM3U
+        #EXT-X-MAP:URI="seg1440.mp4",BYTERANGE="4@0"
+        #EXTINF:3.0,
+        #EXT-X-BYTERANGE:8@4
+        seg1440.mp4
+        #EXT-X-ENDLIST
+        """))
+        stub.register(host: "mvod.itunes.apple.com", path: "/uhd/seg1440.mp4", response: .data(Data("uhd-ok-bytes".utf8)))
+
+        let data = await HLSClipAssembler.assemble(master: playlist, session: stub.makeSession(), preference: .ultraHD)
+        XCTAssertEqual(data, Data("uhd-ok-bytes".utf8), "failing 4K tier must gracefully fall back to 1440p")
+    }
 }

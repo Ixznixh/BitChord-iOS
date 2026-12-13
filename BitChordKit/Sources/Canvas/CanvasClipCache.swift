@@ -21,9 +21,8 @@ import Foundation
 /// and lets its own segment handling do the work. `fetchLocalClip` is the exception: the lock
 /// screen takes only a file, so it joins the HLS clip into one.
 public final class CanvasClipCache: Sendable {
-    /// Small on purpose — a clip is a few seconds of video, not a song, and this only needs
-    /// to outlive one player screen's worth of looping, not a library.
-    public static let defaultLimitBytes: Int64 = 150 * 1024 * 1024
+    /// Sized comfortably to hold multiple 4K/1440p/1080p UHD Canvas loops in LRU order.
+    public static let defaultLimitBytes: Int64 = 350 * 1024 * 1024
 
     private let directory: URL
     private let limitBytes: Int64
@@ -71,12 +70,15 @@ public final class CanvasClipCache: Sendable {
         }
     }
 
-    /// The clip for `artwork`, ready to mount: the on-disk copy for progressive MP4 (fetching
-    /// it first when missing), or the remote URL itself for HLS. Never throws — on any
-    /// failure the remote URL comes back and the player streams it.
+    /// The clip for `artwork`, ready to mount: an already cached UHD local `.mp4` (when
+    /// assembled earlier by Lock Screen or preloading), a cached/fetched progressive `.mp4`, or the
+    /// remote HLS URL itself when not yet assembled locally.
     public func fetchClip(
         for artwork: CanvasArtwork, session: URLSession = BitChordHTTP.session
     ) async -> URL {
+        if let local = cachedLocalClip(for: artwork) {
+            return local
+        }
         let candidates = artwork.playbackURLs
         guard let primary = candidates.first else {
             return URL(string: "about:blank")!
@@ -96,19 +98,20 @@ public final class CanvasClipCache: Sendable {
     }
 
     /// The clip for `artwork` as a local file, for a caller that can't take a stream (the lock
-    /// screen's animated artwork), or nil when it can't be had. Progressive MP4 goes
+    /// screen's animated artwork) or seamless zero-ABR UHD playback. Progressive MP4 goes
     /// through ``fetchClip(for:session:)``; HLS is joined into one fragmented MP4 by
-    /// ``HLSClipAssembler`` and kept under the playlist URL plus `.mp4`, so it loops from disk
-    /// like the rest and never collides with the stream the player screen mounts.
+    /// ``HLSClipAssembler`` prioritizing 4K/1440p/1080p under `.ultraHD` by default.
     public func fetchLocalClip(
-        for artwork: CanvasArtwork, session: URLSession = BitChordHTTP.session
+        for artwork: CanvasArtwork,
+        session: URLSession = BitChordHTTP.session,
+        preference: HLSClipAssembler.QualityPreference = .ultraHD
     ) async -> URL? {
         // The fallback rendition gets its turn when the primary can't be had, as on the player.
         for url in artwork.playbackURLs where !Task.isCancelled {
             if url.isCanvasHLS {
                 let key = url.appendingPathExtension("mp4")
                 if let cached = localFile(for: key) { return cached }
-                if let data = await HLSClipAssembler.assemble(master: url, session: session),
+                if let data = await HLSClipAssembler.assemble(master: url, session: session, preference: preference),
                    let stored = store(data, for: key) { return stored }
             } else {
                 let served = await fetchClip(for: CanvasArtwork(url: url.absoluteString), session: session)

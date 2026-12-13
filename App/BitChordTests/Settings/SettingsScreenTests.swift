@@ -106,7 +106,7 @@ final class SettingsThemeTests: XCTestCase {
 
     func testTheAppearanceGroupCarriesTheThemeSwitches() {
         let appearance = SettingsCatalog.allGroups(visibility: .init()).first { $0.id == "appearance" }!.rows.map(\.id)
-        XCTAssertEqual(Array(appearance.prefix(4)), [.theme, .reduceAnimation, .reduceDynamicBlur, .fullScreenCoverArt])
+        XCTAssertEqual(Array(appearance.prefix(5)), [.theme, .reduceAnimation, .reduceDynamicBlur, .fullScreenCoverArt, .immersiveLockScreenArtwork])
     }
 
     func testTheScreenRendersInDarkAndLight() {

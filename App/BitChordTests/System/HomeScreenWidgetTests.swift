@@ -545,6 +545,80 @@ final class HomeScreenWidgetTests: XCTestCase {
         let offset = (y * width + x) * 4
         return (Double(pixels[offset]) + Double(pixels[offset + 1]) + Double(pixels[offset + 2])) / (3.0 * 255.0)
     }
+
+    func testPlayingAndPausedProgressBarsShareIdenticalThicknessOpacityAndAlignment() throws {
+        let baseDate = Date(timeIntervalSinceReferenceDate: 1_000)
+        let pausedSnap = NowPlayingSnapshot(
+            videoId: "bar01",
+            title: "Bar Consistency",
+            artist: "BitChord",
+            isPlaying: false,
+            isLiked: false,
+            shuffleEnabled: false,
+            repeatMode: "OFF",
+            hasNext: true,
+            hasPrevious: true,
+            positionMs: 100_000,
+            durationMs: 200_000,
+            updatedAt: baseDate,
+            backgroundColors: WidgetPaletteColors(
+                primaryRed: 0.08, primaryGreen: 0.22, primaryBlue: 0.36,
+                secondaryRed: 0.05, secondaryGreen: 0.14, secondaryBlue: 0.25
+            )
+        )
+        var playingSnap = pausedSnap
+        playingSnap.isPlaying = true
+
+        XCTAssertEqual(WidgetProgressBar.progressFraction(for: pausedSnap, at: baseDate), 0.5, accuracy: 1e-6)
+        XCTAssertEqual(WidgetProgressBar.progressFraction(for: playingSnap, at: baseDate), 0.5, accuracy: 1e-6)
+        XCTAssertEqual(
+            WidgetProgressBar.progressFraction(for: playingSnap, at: baseDate.addingTimeInterval(50)),
+            0.75,
+            accuracy: 1e-6,
+            "playing progress fraction must advance cleanly with entryDate without layout shifts"
+        )
+
+        for renderingMode in [WidgetRenderingMode.fullColor, WidgetRenderingMode.accented] {
+            for (label, width, makeView) in [
+                ("small-\(renderingMode)", 158, { (snap: NowPlayingSnapshot, date: Date) -> AnyView in
+                    AnyView(
+                        CompactWidgetView(snapshot: snap, art: SystemWidgetGallery.sampleArt, entryDate: date, canvas: .inline, forcedRenderingMode: renderingMode)
+                            .frame(width: 158, height: 158)
+                    )
+                }),
+                ("medium-\(renderingMode)", 338, { (snap: NowPlayingSnapshot, date: Date) -> AnyView in
+                    AnyView(
+                        WideWidgetView(snapshot: snap, art: SystemWidgetGallery.sampleArt, entryDate: date, canvas: .inline, forcedRenderingMode: renderingMode)
+                            .frame(width: 338, height: 158)
+                    )
+                }),
+            ] {
+                let pausedRenderer = ImageRenderer(content: makeView(pausedSnap, baseDate))
+                pausedRenderer.scale = 1
+                let playingRenderer = ImageRenderer(content: makeView(playingSnap, baseDate))
+                playingRenderer.scale = 1
+
+                let pausedCG = try XCTUnwrap(pausedRenderer.cgImage, "\(label) paused render failed")
+                let playingCG = try XCTUnwrap(playingRenderer.cgImage, "\(label) playing render failed")
+                let pausedPx = try rgbaPixels(of: pausedCG)
+                let playingPx = try rgbaPixels(of: playingCG)
+
+                let w = width
+                let h = 158
+                // Check every bottom-bar row (h-3 ... h-1) across both track (75%) and active fill (25%)
+                // — at equal progress, playing and paused progress bar rows must match byte-for-byte.
+                for y in (h - 3)..<h {
+                    for x in [Int(Double(w) * 0.25), Int(Double(w) * 0.75)] {
+                        let offset = (y * w + x) * 4
+                        XCTAssertEqual(playingPx[offset + 3], pausedPx[offset + 3], "\(label) alpha mismatch at (\(x),\(y))")
+                        XCTAssertEqual(Int(playingPx[offset]), Int(pausedPx[offset]), accuracy: 1, "\(label) R mismatch at (\(x),\(y))")
+                        XCTAssertEqual(Int(playingPx[offset + 1]), Int(pausedPx[offset + 1]), accuracy: 1, "\(label) G mismatch at (\(x),\(y))")
+                        XCTAssertEqual(Int(playingPx[offset + 2]), Int(pausedPx[offset + 2]), accuracy: 1, "\(label) B mismatch at (\(x),\(y))")
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Stands in for the app's handler so the intents can be run without a player.

@@ -198,50 +198,41 @@ struct WidgetArtTile: View {
     }
 }
 
-/// Full-width bottom-edge playback progress bar supporting live WidgetKit date interpolation
-/// while playing and static fraction persistence while paused across all appearances.
+/// Full-width bottom-edge playback progress bar rendering the exact same track geometry, thickness,
+/// opacity, and bottom alignment in both playing and paused states across all appearances.
 struct WidgetProgressBar: View {
     var snapshot: NowPlayingSnapshot?
     var height: CGFloat = 3
+    var entryDate: Date = .now
     var forcedRenderingMode: WidgetRenderingMode? = nil
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     var body: some View {
         let isAccented = (forcedRenderingMode ?? renderingMode) == .accented
-        let durationSec = Double(max(snapshot?.durationMs ?? 0, 0)) / 1_000.0
-        let basePositionSec = Double(max(snapshot?.positionMs ?? 0, 0)) / 1_000.0
-        let fraction: Double = durationSec > 0 ? min(1, max(0, basePositionSec / durationSec)) : 0
+        let fraction = Self.progressFraction(for: snapshot, at: entryDate)
 
-        Group {
-            if let snapshot, snapshot.isPlaying, durationSec > 0, basePositionSec < durationSec {
-                let startDate = snapshot.updatedAt.addingTimeInterval(-basePositionSec)
-                let endDate = startDate.addingTimeInterval(durationSec)
-                ProgressView(timerInterval: startDate...endDate, countsDown: false) {
-                    EmptyView()
-                } currentValueLabel: {
-                    EmptyView()
-                }
-                .progressViewStyle(.linear)
-                .tint(.white)
-                .frame(maxWidth: .infinity)
-                .frame(height: height, alignment: .bottom)
-                .scaleEffect(x: 1, y: max(0.65, height / 4.0), anchor: .bottom)
-                .clipped()
-            } else {
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Rectangle()
-                            .fill(.white.opacity(isAccented ? 0.24 : 0.22))
-                        Rectangle()
-                            .fill(.white.opacity(0.92))
-                            .frame(width: max(0, proxy.size.width * fraction))
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: height)
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Rectangle()
+                    .fill(.white.opacity(isAccented ? 0.24 : 0.22))
+                Rectangle()
+                    .fill(.white.opacity(0.92))
+                    .frame(width: max(0, proxy.size.width * fraction))
             }
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
         .modifier(WidgetAccentedLogoModifier(isAccented: isAccented))
+    }
+
+    static func progressFraction(for snapshot: NowPlayingSnapshot?, at date: Date) -> Double {
+        guard let snapshot, snapshot.durationMs > 0 else { return 0 }
+        let durationSec = Double(snapshot.durationMs) / 1_000.0
+        let basePositionSec = Double(max(snapshot.positionMs, 0)) / 1_000.0
+        let elapsedSec = snapshot.isPlaying
+            ? basePositionSec + max(0, date.timeIntervalSince(snapshot.updatedAt))
+            : basePositionSec
+        return min(1, max(0, elapsedSec / durationSec))
     }
 }
 
@@ -373,6 +364,7 @@ enum WidgetLayoutMetrics {
 struct CompactWidgetView: View {
     var snapshot: NowPlayingSnapshot?
     var art: WidgetArt?
+    var entryDate: Date = .now
     var canvas: WidgetCanvas = .widgetKit
     var forcedRenderingMode: WidgetRenderingMode? = nil
 
@@ -433,7 +425,7 @@ struct CompactWidgetView: View {
                 .frame(width: geo.size.width, height: geo.size.height)
 
                 if face.hasTrack, (snapshot?.durationMs ?? 0) > 0 {
-                    WidgetProgressBar(snapshot: snapshot, height: WidgetLayoutMetrics.progressBarHeight, forcedRenderingMode: forcedRenderingMode)
+                    WidgetProgressBar(snapshot: snapshot, height: WidgetLayoutMetrics.progressBarHeight, entryDate: entryDate, forcedRenderingMode: forcedRenderingMode)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -453,6 +445,7 @@ struct WideWidgetView: View {
     var snapshot: NowPlayingSnapshot?
     var art: WidgetArt?
     var recentArt: [String: UIImage] = [:]
+    var entryDate: Date = .now
     var canvas: WidgetCanvas = .widgetKit
     var forcedRenderingMode: WidgetRenderingMode? = nil
 
@@ -530,7 +523,7 @@ struct WideWidgetView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
             if face.hasTrack, (snapshot?.durationMs ?? 0) > 0 {
-                WidgetProgressBar(snapshot: snapshot, height: WidgetLayoutMetrics.progressBarHeight, forcedRenderingMode: forcedRenderingMode)
+                WidgetProgressBar(snapshot: snapshot, height: WidgetLayoutMetrics.progressBarHeight, entryDate: entryDate, forcedRenderingMode: forcedRenderingMode)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)

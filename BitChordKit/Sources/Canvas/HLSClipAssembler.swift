@@ -16,6 +16,23 @@ public enum HLSClipAssembler {
         public var width: Int
         public var height: Int
         public var codecs: String
+        public var bandwidth: Int
+
+        public init(url: URL, width: Int, height: Int, codecs: String, bandwidth: Int = 0) {
+            self.url = url
+            self.width = width
+            self.height = height
+            self.codecs = codecs
+            self.bandwidth = bandwidth
+        }
+    }
+
+    /// Quality strategy when selecting an HLS variant.
+    public enum QualityPreference: Equatable, Sendable {
+        /// Legacy compact selection favoring AVC at or above `minimumSide`.
+        case balanced(minimumSide: Int)
+        /// Prioritizes native 4K UHD (2160p), then 1440p, 1080p, and highest available resolution.
+        case ultraHD
     }
 
     /// One download: a whole file, or a byte range of it.
@@ -27,8 +44,8 @@ public enum HLSClipAssembler {
 
     /// The shortest side worth taking: sharp on a lock screen, without paying for 1080.
     public static let preferredMinimumSide = 720
-    /// Larger plans are refused: a looping clip, not a film.
-    public static let maximumBytes = 40 * 1024 * 1024
+    /// Larger plans are refused: a looping clip, not a film. Raised for native 4K UHD CMAF clips.
+    public static let maximumBytes = 64 * 1024 * 1024
 
     // MARK: - Master playlist
 
@@ -44,7 +61,16 @@ public enum HLSClipAssembler {
                 pending = nil
                 guard let url = URL(string: line, relativeTo: base)?.absoluteURL,
                       let size = attrs["RESOLUTION"], let (width, height) = resolution(size) else { continue }
-                result.append(Variant(url: url, width: width, height: height, codecs: attrs["CODECS"] ?? ""))
+                let bandwidth = attrs["BANDWIDTH"].flatMap(Int.init)
+                    ?? attrs["AVERAGE-BANDWIDTH"].flatMap(Int.init)
+                    ?? 0
+                result.append(Variant(
+                    url: url,
+                    width: width,
+                    height: height,
+                    codecs: attrs["CODECS"] ?? "",
+                    bandwidth: bandwidth
+                ))
             }
         }
         return result
@@ -61,6 +87,35 @@ public enum HLSClipAssembler {
             return enough
         }
         return pool.max(by: { side($0) < side($1) })
+    }
+
+    /// Ranks variants for maximum native quality: 4K UHD (2160p) -> 1440p -> 1080p -> highest
+    /// available resolution, breaking resolution ties by highest bitrate and hardware codec support.
+    public static func orderedVariantsForUHD(_ variants: [Variant]) -> [Variant] {
+        variants.sorted { lhs, rhs in
+            let lSide = min(lhs.width, lhs.height)
+            let rSide = min(rhs.width, rhs.height)
+            if lSide != rSide { return lSide > rSide }
+            let lArea = lhs.width * lhs.height
+            let rArea = rhs.width * rhs.height
+            if lArea != rArea { return lArea > rArea }
+            if lhs.bandwidth != rhs.bandwidth { return lhs.bandwidth > rhs.bandwidth }
+            let lCodec = codecPriority(lhs.codecs)
+            let rCodec = codecPriority(rhs.codecs)
+            return lCodec > rCodec
+        }
+    }
+
+    /// Best UHD variant available (4K >= 2160p -> 1440p -> 1080p -> highest resolution).
+    public static func pickBestUHD(_ variants: [Variant]) -> Variant? {
+        orderedVariantsForUHD(variants).first
+    }
+
+    private static func codecPriority(_ codecs: String) -> Int {
+        let lower = codecs.lowercased()
+        if lower.contains("hvc1") || lower.contains("hev1") || lower.contains("dvh1") { return 3 }
+        if lower.contains("avc1") { return 2 }
+        return 1
     }
 
     // MARK: - Media playlist
@@ -135,22 +190,53 @@ public enum HLSClipAssembler {
 
     // MARK: - Download
 
-    /// The clip at `master` as one file's bytes, or nil when any step fails or it would be too big.
-    public static func assemble(master: URL, session: URLSession) async -> Data? {
-        guard let masterText = await text(master, session: session),
-              let variant = pick(variants(master: masterText, base: master)),
-              let mediaText = await text(variant.url, session: session),
-              let plan = parts(media: mediaText, base: variant.url).map(coalesce) else { return nil }
-        let sizes = plan.compactMap { $0.range?.count }
-        // Each size is capped first, so their sum can't overflow on a hostile playlist.
-        guard sizes.allSatisfy({ $0 <= maximumBytes }), sizes.reduce(0, +) <= maximumBytes else { return nil }
-        var data = Data()
-        for part in plan {
-            guard !Task.isCancelled, let bytes = await fetch(part, session: session) else { return nil }
-            data.append(bytes)
-            guard data.count <= maximumBytes else { return nil }
+    /// The clip at `master` as one file's bytes, prioritizing `preference` and falling back down
+    /// the resolution ladder if a higher tier cannot be assembled or exceeds `maximumBytes`.
+    public static func assemble(
+        master: URL,
+        session: URLSession,
+        preference: QualityPreference = .ultraHD
+    ) async -> Data? {
+        guard let masterText = await text(master, session: session) else { return nil }
+        let parsed = variants(master: masterText, base: master)
+        guard !parsed.isEmpty else { return nil }
+
+        let candidates: [Variant]
+        switch preference {
+        case .ultraHD:
+            candidates = orderedVariantsForUHD(parsed)
+        case .balanced(let minimumSide):
+            if let primary = pick(parsed, minimumSide: minimumSide) {
+                candidates = [primary] + parsed.filter { $0 != primary }
+            } else {
+                candidates = parsed
+            }
         }
-        return data.isEmpty ? nil : data
+
+        for variant in candidates where !Task.isCancelled {
+            guard let mediaText = await text(variant.url, session: session),
+                  let plan = parts(media: mediaText, base: variant.url).map(coalesce) else { continue }
+            let sizes = plan.compactMap { $0.range?.count }
+            // Each size is capped first, so their sum can't overflow on a hostile playlist.
+            guard sizes.allSatisfy({ $0 <= maximumBytes }), sizes.reduce(0, +) <= maximumBytes else { continue }
+            var data = Data()
+            var failed = false
+            for part in plan {
+                guard !Task.isCancelled, let bytes = await fetch(part, session: session) else {
+                    failed = true
+                    break
+                }
+                data.append(bytes)
+                if data.count > maximumBytes {
+                    failed = true
+                    break
+                }
+            }
+            if !failed, !data.isEmpty {
+                return data
+            }
+        }
+        return nil
     }
 
     /// Playlists are a few kilobytes; anything near this is not one.

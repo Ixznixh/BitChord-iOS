@@ -17,8 +17,10 @@ import Theming
 /// - A change mid-fade freezes the fading layer at its current opacity and fades the new one in
 ///   over the lot, so the start of the new fade is exactly the picture that was on screen.
 struct PlayerMeshFade: Equatable {
-    /// Android's MESH_FADE_MS.
+    /// Android's MESH_FADE_MS (track transitions).
     static let duration: TimeInterval = ArtworkMeshCrossfade.fadeDuration
+    /// Snappy transition duration used for live playing Canvas video frames.
+    static let liveFrameDuration: TimeInterval = ArtworkMeshBackdropStyle.canvasFadeDuration
     /// Frozen layers kept under a fade before the lowest ones are folded away. Only reached when
     /// changes arrive faster than one per fade (a burst of skips); a clip reads every 3 s.
     static let maxLayers = 4
@@ -34,6 +36,7 @@ struct PlayerMeshFade: Equatable {
     /// The mesh fading in over ``base``.
     private(set) var incoming: Layer?
     private(set) var fadeStart: TimeInterval = 0
+    private(set) var activeDuration: TimeInterval = PlayerMeshFade.duration
     private var lastReceived: ArtworkMesh?
     private var nextID = 0
 
@@ -49,7 +52,12 @@ struct PlayerMeshFade: Equatable {
     var target: ArtworkMesh? { incoming?.mesh ?? base.last?.mesh }
 
     /// Feeds the mesh that should now be on screen.
-    mutating func receive(_ mesh: ArtworkMesh?, at time: TimeInterval, reduceMotion: Bool) {
+    mutating func receive(
+        _ mesh: ArtworkMesh?,
+        at time: TimeInterval,
+        reduceMotion: Bool,
+        duration: TimeInterval = PlayerMeshFade.duration
+    ) {
         guard let next = mesh, next != lastReceived else { return }
         lastReceived = next
 
@@ -67,12 +75,14 @@ struct PlayerMeshFade: Equatable {
         if base.count == 1, base[0].mesh == next { return }
         if base.isEmpty || reduceMotion {
             base = [makeLayer(next, opacity: 1)]
+            activeDuration = duration
             return
         }
         if base.count >= Self.maxLayers {
             base.removeFirst(base.count - Self.maxLayers + 1)
             base[0].opacity = 1
         }
+        activeDuration = max(duration, 0.01)
         incoming = makeLayer(next, opacity: 0)
         fadeStart = time
     }
@@ -80,17 +90,17 @@ struct PlayerMeshFade: Equatable {
     /// The incoming layer's opacity at `time`, eased as Android's tween(FastOutSlowInEasing).
     func incomingOpacity(at time: TimeInterval) -> Double {
         guard incoming != nil else { return 0 }
-        let linear = min(max((time - fadeStart) / Self.duration, 0), 1)
+        let linear = min(max((time - fadeStart) / max(activeDuration, 0.01), 0), 1)
         return ThemingMotion.fastOutSlowIn(linear)
     }
 
     func isSettled(at time: TimeInterval) -> Bool {
-        incoming == nil || time - fadeStart >= Self.duration
+        incoming == nil || time - fadeStart >= activeDuration
     }
 
     /// Completes a finished fade: the incoming mesh becomes the only layer.
     mutating func settle(at time: TimeInterval) {
-        guard var fading = incoming, time - fadeStart >= Self.duration else { return }
+        guard var fading = incoming, time - fadeStart >= activeDuration else { return }
         fading.opacity = 1
         base = [fading]
         incoming = nil

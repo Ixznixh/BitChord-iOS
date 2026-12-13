@@ -93,13 +93,15 @@ struct NowPlayingScreen: View {
             await model.artwork.load(PlayerArtworkLoader.url(for: player.currentSong))
         }
         .task(id: meshKey) {
+            model.clearLiveCanvasBlur()
             let url = PlayerArtworkLoader.url(for: player.currentSong)
+            async let tintTask: Void = model.tint.load(url, artPixels: ArtworkSize.player)
             if settings.legacyMeshGradient {
                 await model.legacyPalette.load(url)
             } else {
                 await model.mesh.load(url, trackID: player.currentSong?.videoId, artPixels: ArtworkSize.player)
             }
-            await model.tint.load(url, artPixels: ArtworkSize.player)
+            _ = await tintTask
         }
         .task(id: canvasKey) {
             await model.canvas.load(
@@ -276,8 +278,11 @@ private struct PortraitPlayer: View {
                     canvas: main ? model.canvas.canvas : nil,
                     isPlaying: player.isPlaying,
                     pausedForTransition: moving,
-                    onCanvasRendered: { model.canvas.rendered = $0 },
-                    onCanvasFrame: canvasFrameHandler(main: main)
+                    onCanvasRendered: { rendered in
+                        model.canvas.rendered = rendered
+                        if !rendered { model.clearLiveCanvasBlur() }
+                    },
+                    onCanvasFrame: canvasFrameHandler()
                 )
                 .docked(
                     open: CGRect(x: 0, y: 0, width: size.width, height: bannerHeight),
@@ -430,18 +435,24 @@ private struct PortraitPlayer: View {
         ZStack {
             ArtworkMeshBackdropStyle.fallback.color
             if settings.legacyMeshGradient {
-                PlayerLegacyMeshBackdrop(palette: model.legacyPalette.palette, trackKey: song.videoId, reduceMotion: reduceAnimation)
+                PlayerLegacyMeshBackdrop(
+                    palette: model.legacyPalette.palette,
+                    trackKey: song.videoId,
+                    reduceMotion: reduceAnimation,
+                    fadeDuration: model.legacyPalette.transitionDuration
+                )
             } else {
                 PlayerMeshBackdrop(
                     mesh: model.mesh.currentMesh(for: url),
                     seam: seam,
                     reduceBlur: settings.reduceDynamicBlur,
-                    reduceMotion: reduceAnimation
+                    reduceMotion: reduceAnimation,
+                    fadeDuration: model.mesh.transitionDuration
                 )
             }
             // The lyrics and the queue have no artwork edge to continue from, so they stand on
             // one blurred copy of the cover instead. Kept mounted; only its opacity changes.
-            PlayerArtworkBlurBackdrop(url: url, palettes: app.palettes)
+            PlayerArtworkBlurBackdrop(url: url, palettes: app.palettes, liveImage: model.liveBlurCGImage)
                 .opacity(main ? 0 : 1)
                 .animation(.easeInOut(duration: 0.36), value: main)
         }
@@ -521,8 +532,11 @@ private struct PortraitPlayer: View {
                             canvas: main ? model.canvas.canvas : nil,
                             isPlaying: player.isPlaying,
                             pausedForTransition: router.nowPlaying.isMoving,
-                            onCanvasRendered: { model.canvas.rendered = $0 },
-                            onCanvasFrame: canvasFrameHandler(main: true)
+                            onCanvasRendered: { rendered in
+                                model.canvas.rendered = rendered
+                                if !rendered { model.clearLiveCanvasBlur() }
+                            },
+                            onCanvasFrame: canvasFrameHandler()
                         )
                         .docked(open: rect, shape: ArtworkShape(corner: main ? 8 : 6, castsShadow: image != nil), pose: pose)
                         .animation(reduceAnimation ? nil : .spring(response: 0.55, dampingFraction: 0.62), value: player.playWhenReady)
@@ -722,11 +736,21 @@ private struct PortraitPlayer: View {
         PlayerPlaybackOrigin.open(song: song, player: player, router: router, model: model)
     }
 
-    /// Frames off a playing clip re-tint the mesh, while the mesh is what's on screen.
-    private func canvasFrameHandler(main: Bool) -> ((ArtworkPixels) -> Void)? {
-        guard main, !settings.legacyMeshGradient else { return nil }
-        let mesh = model.mesh
-        return { frame in Task { await mesh.receiveCanvasFrame(frame) } }
+    /// Frames off a playing clip re-tint mesh, accent palette, and blurred backdrop synchronously.
+    private func canvasFrameHandler() -> (ArtworkPixels) -> Void {
+        let model = self.model
+        let useLegacy = settings.legacyMeshGradient
+        return { frame in
+            if useLegacy {
+                model.legacyPalette.receiveCanvasFrameSync(frame)
+            } else {
+                model.mesh.receiveCanvasFrameSync(frame)
+            }
+            model.tint.receiveCanvasFrameSync(frame)
+            if model.panes.panelOpen {
+                model.updateLiveCanvasBlur(from: frame)
+            }
+        }
     }
 }
 

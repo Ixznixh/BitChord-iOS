@@ -32,7 +32,11 @@ struct LandscapePlayer: View {
         let compact = size.height < NowPlayingLayout.landscapeCompactHeight
         let gutter: CGFloat = compact ? 20 : NowPlayingLayout.gutter
         ZStack(alignment: .top) {
-            PlayerArtworkBlurBackdrop(url: PlayerArtworkLoader.url(for: song), palettes: app.palettes)
+            PlayerArtworkBlurBackdrop(
+                url: PlayerArtworkLoader.url(for: song),
+                palettes: app.palettes,
+                liveImage: model.liveBlurCGImage
+            )
                 .dockFade()
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
@@ -175,7 +179,14 @@ struct LandscapePlayer: View {
                         canvas: model.canvas.canvas,
                         isPlaying: player.isPlaying,
                         pausedForTransition: router.nowPlaying.isMoving,
-                        onCanvasRendered: { model.canvas.rendered = $0 }
+                        onCanvasRendered: { rendered in
+                            model.canvas.rendered = rendered
+                            if !rendered { model.clearLiveCanvasBlur() }
+                        },
+                        onCanvasFrame: { frame in
+                            model.tint.receiveCanvasFrameSync(frame)
+                            model.updateLiveCanvasBlur(from: frame)
+                        }
                     )
                     .docked(open: rect, shape: ArtworkShape(corner: 10, castsShadow: image != nil), pose: pose)
                     .animation(.timingCurve(0.215, 0.61, 0.355, 1, duration: 0.5), value: player.playWhenReady)

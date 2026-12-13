@@ -59,6 +59,7 @@ extension AppSettings {
         case onboardingCompleted = "onboarding_completed"
         case listenTogetherNickname = "listen_together_nickname"
         case fullBleedArtwork = "full_bleed_artwork"
+        case immersiveLockScreenArtwork = "immersive_lock_screen_artwork"
         case legacyMeshGradient = "legacy_mesh_gradient"
         case lastPlayerScreen = "last_player_screen"
 

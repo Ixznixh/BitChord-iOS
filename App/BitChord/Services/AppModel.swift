@@ -241,7 +241,7 @@ final class AppModel {
     @ObservationIgnored private var started = false
     @ObservationIgnored private var observers: [PlaybackEventObserver] = []
     @ObservationIgnored private var trackers: [ChangeTracker] = []
-    @ObservationIgnored private let artworkWarmer = PlayerArtworkWarmer()
+    @ObservationIgnored private var canvasArtworkWarmer: PlayerArtworkWarmer?
 
     init(
         settings: AppSettings,
@@ -478,11 +478,31 @@ final class AppModel {
         // And the lock screen's animated cover is resolved on the same trigger, for the
         // `MPMediaItemAnimatedArtwork` the engine publishes.
         currentCanvas.follow(app: self)
-        // The covers a skip lands on are warmed while this track plays.
+        // The covers (and UHD Canvas clips when permitted) a skip lands on are warmed while this track plays.
+        let canvasRepo = self.canvas
+        let appSettings = self.settings
+        let netMonitor = self.network
+        let canvasWarmer = PlayerArtworkWarmer { song in
+            guard song.localUri == nil else { return }
+            let (allowed, spotifyFirst) = await MainActor.run {
+                (
+                    CanvasPolicy.isAllowed(
+                        animatedCanvas: appSettings.animatedCanvas,
+                        canvasOverCellular: appSettings.canvasOverCellular,
+                        network: netMonitor.status
+                    ),
+                    appSettings.prioritizeSpotifyCanvas
+                )
+            }
+            guard allowed, let found = await canvasRepo.canvasFor(song, spotifyFirst: spotifyFirst) else { return }
+            _ = await PlayerCanvasClips.cache.fetchLocalClip(for: found, session: BitChordHTTP.session, preference: .ultraHD)
+            _ = await PlayerCanvasPosters.load(for: found)
+        }
+        canvasArtworkWarmer = canvasWarmer
         trackers.append(ChangeTracker.track({ [player] in
             PlayerArtworkWarmer.neighbours(in: player.queueState).map(\.videoId)
-        }) { [player, artworkWarmer] _ in
-            artworkWarmer.schedule(PlayerArtworkWarmer.neighbours(in: player.queueState))
+        }) { [player, canvasWarmer] _ in
+            canvasWarmer.schedule(PlayerArtworkWarmer.neighbours(in: player.queueState))
         })
 
         let widgetObserver = WidgetSnapshotObserver(player: player)

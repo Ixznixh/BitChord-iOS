@@ -443,9 +443,11 @@ public enum ArtworkMeshBackdropStyle {
         ThemeGradientStop(location: 0, color: ThemeColor.black.withAlpha(0.06)),
         ThemeGradientStop(location: 1, color: ThemeColor.black.withAlpha(0.30)),
     ]
-    /// How often the player re-reads a playing Canvas clip's colours. The read is
-    /// the expensive half (a frame grab); the fade is over well inside the gap.
+    /// How often the legacy timer schedule polls; live display-synced playback samples at frame cadence.
     public static let canvasRefreshInterval: TimeInterval = 3
+    /// Smooth crossfade duration for real-time video frame color synchronization: fast enough for
+    /// instant scene cuts, soft enough to avoid harsh single-frame flashes.
+    public static let canvasFadeDuration: TimeInterval = 0.14
     /// How many goes a cover's read gets, and the wait between them — matched to
     /// the cover image's own retry so the two never disagree about whether a
     /// track has a picture.

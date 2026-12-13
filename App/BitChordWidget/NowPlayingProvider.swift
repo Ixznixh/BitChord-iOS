@@ -26,15 +26,35 @@ struct NowPlayingProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<NowPlayingEntry>) -> Void) {
-        let entry = current()
+        let base = current()
+        let now = base.date
+        var entries: [NowPlayingEntry] = [base]
         let policy: TimelineReloadPolicy
-        if let snapshot = entry.snapshot, snapshot.isPlaying, snapshot.durationMs > snapshot.positionMs {
-            let remainingSec = max(5, Double(snapshot.durationMs - snapshot.positionMs) / 1_000.0)
-            policy = .after(Date().addingTimeInterval(min(remainingSec, 300)))
+        if let snapshot = base.snapshot, snapshot.isPlaying, snapshot.durationMs > snapshot.positionMs {
+            let remainingSec = Double(snapshot.durationMs - snapshot.positionMs) / 1_000.0
+            let stepSec: TimeInterval = 10
+            let horizonSec = min(remainingSec, 180)
+            var offset = stepSec
+            while offset < horizonSec {
+                entries.append(NowPlayingEntry(
+                    date: now.addingTimeInterval(offset),
+                    snapshot: snapshot,
+                    art: base.art,
+                    recentArt: base.recentArt
+                ))
+                offset += stepSec
+            }
+            entries.append(NowPlayingEntry(
+                date: now.addingTimeInterval(horizonSec),
+                snapshot: snapshot,
+                art: base.art,
+                recentArt: base.recentArt
+            ))
+            policy = .after(now.addingTimeInterval(max(5, horizonSec)))
         } else {
             policy = .never
         }
-        completion(Timeline(entries: [entry], policy: policy))
+        completion(Timeline(entries: entries, policy: policy))
     }
 
     private func current() -> NowPlayingEntry {

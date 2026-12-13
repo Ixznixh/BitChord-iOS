@@ -272,6 +272,9 @@ struct SettingsScreen: View {
             // does (a full-screen cover on iPhone and iPad), so the row is always here.
             SettingsToggleRow(symbol: "arrow.up.left.and.arrow.down.right", title: L10n.fullScreenCoverArt,
                               subtitle: L10n.fullScreenCoverArtSubtitle, isOn: $settings.fullBleedArtwork)
+        case .immersiveLockScreenArtwork:
+            SettingsToggleRow(symbol: "lock.iphone", title: L10n.immersiveLockScreenArtwork,
+                              subtitle: L10n.immersiveLockScreenArtworkSubtitle, isOn: $settings.immersiveLockScreenArtwork)
         case .legacyMeshGradient:
             SettingsToggleRow(symbol: "circle.hexagongrid.fill", title: L10n.legacyMeshGradient,
                               subtitle: L10n.legacyMeshGradientSubtitle, isOn: $settings.legacyMeshGradient)
