@@ -186,6 +186,70 @@ final class HomeScreenWidgetTests: XCTestCase {
         assertRendered(hostAndLayOut(PillWidgetView(snapshot: nil, art: nil, canvas: .inline).frame(width: 338, height: 158)), "4×1 empty")
         assertRendered(hostAndLayOut(SystemWidgetGallery().environment(\.layoutDirection, .rightToLeft).dynamicTypeSize(.accessibility3)), "RTL, large type")
     }
+
+    func testBitChordWaveGlyphProducesNonEmptyVectorPath() {
+        let path = BitChordWaveGlyph().path(in: CGRect(x: 0, y: 0, width: 24, height: 24))
+        XCTAssertFalse(path.isEmpty)
+        XCTAssertGreaterThan(path.boundingRect.width, 12)
+        XCTAssertGreaterThan(path.boundingRect.height, 8)
+    }
+
+    func testWidgetRendersNormalAndClearAccentedAppearancesWithRecentsAndTwoLineTitle() {
+        let art = SystemWidgetGallery.sampleArt
+        let cover = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { ctx in
+            UIColor.systemTeal.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        }
+        let longTrack = NowPlayingSnapshot(
+            videoId: "long01",
+            title: "Paatha Oru Lookula Extended Edition Live Session",
+            artist: "Santhosh Dhayanidhi & Ensemble",
+            isPlaying: true,
+            isLiked: false,
+            shuffleEnabled: false,
+            repeatMode: "OFF",
+            hasNext: true,
+            hasPrevious: true,
+            positionMs: 42_000,
+            durationMs: 210_000,
+            updatedAt: Date(),
+            backgroundColors: WidgetPaletteColors(
+                primaryRed: 0.05, primaryGreen: 0.25, primaryBlue: 0.38,
+                secondaryRed: 0.03, secondaryGreen: 0.16, secondaryBlue: 0.26
+            ),
+            recentItems: (1...4).map { idx in
+                WidgetRecentItem(
+                    id: "r\(idx)",
+                    title: "Recent Track \(idx)",
+                    subtitle: "Artist \(idx)",
+                    deepLinkURL: "bitchord://play?v=r\(idx)"
+                )
+            }
+        )
+        let recentArt = Dictionary(uniqueKeysWithValues: (1...4).map { ("r\($0)", cover) })
+
+        assertRendered(
+            hostAndLayOut(
+                CompactWidgetView(snapshot: longTrack, art: art, canvas: .inline, forcedRenderingMode: .fullColor)
+                    .frame(width: 158, height: 158)
+            ),
+            "2x2 normal saturated 2-line"
+        )
+        assertRendered(
+            hostAndLayOut(
+                CompactWidgetView(snapshot: longTrack, art: art, canvas: .inline, forcedRenderingMode: .accented)
+                    .frame(width: 158, height: 158)
+            ),
+            "2x2 clear/tinted accented"
+        )
+        assertRendered(
+            hostAndLayOut(
+                WideWidgetView(snapshot: longTrack, art: art, recentArt: recentArt, canvas: .inline, forcedRenderingMode: .accented)
+                    .frame(width: 338, height: 158)
+            ),
+            "4x2 clear/tinted accented with 4 recents"
+        )
+    }
 }
 
 /// Stands in for the app's handler so the intents can be run without a player.

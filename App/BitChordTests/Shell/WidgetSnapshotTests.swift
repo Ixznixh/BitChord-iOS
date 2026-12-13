@@ -199,4 +199,25 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(seeded.recentItems?.map(\.id), ["cur3", "mid2", "rec4", "old1"])
         XCTAssertEqual(seeded.recentItems?.first?.deepLinkURL, "bitchord://play?v=cur3")
     }
+
+    func testExtractsVibrantSaturatedArtworkColorsForSpotifyStyleWidgets() {
+        let tealImage = UIGraphicsImageRenderer(size: CGSize(width: 48, height: 48)).image { ctx in
+            UIColor(red: 0.08, green: 0.45, blue: 0.72, alpha: 1.0).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 48, height: 48))
+        }
+        let tealColors = WidgetSnapshotObserver.extractColors(from: tealImage)
+        XCTAssertGreaterThan(tealColors.primaryBlue, tealColors.primaryRed + 0.12,
+                             "Vibrant teal-blue artwork must preserve chromatic blue channel instead of washing out to grey")
+        let lum = 0.2126 * tealColors.primaryRed + 0.7152 * tealColors.primaryGreen + 0.0722 * tealColors.primaryBlue
+        XCTAssertLessThanOrEqual(lum, 0.36)
+
+        let grayImage = UIGraphicsImageRenderer(size: CGSize(width: 48, height: 48)).image { ctx in
+            UIColor(white: 0.42, alpha: 1.0).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 48, height: 48))
+        }
+        let grayColors = WidgetSnapshotObserver.extractColors(from: grayImage)
+        let spread = max(grayColors.primaryRed, grayColors.primaryGreen, grayColors.primaryBlue)
+            - min(grayColors.primaryRed, grayColors.primaryGreen, grayColors.primaryBlue)
+        XCTAssertLessThan(spread, 0.05, "Neutral grey artwork should stay neutral instead of inventing artificial hue")
+    }
 }
