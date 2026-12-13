@@ -355,10 +355,12 @@ enum ImmersiveArtworkComposer {
     // MARK: - Still Cover -> 3:4 Portrait Loop
 
     private struct CompositionLayers {
-        let backdropCI: CIImage
-        let foregroundCI: CIImage?
-        let accentGlowCI: CIImage?
-        let bottomScrimCI: CIImage?
+        let backdropCG: CGImage
+        let backdropRect: CGRect
+        let foregroundCG: CGImage?
+        let foregroundRect: CGRect
+        let accentGlowCG: CGImage?
+        let bottomScrimCG: CGImage?
         let foregroundFocusCenter: CGPoint
     }
 
@@ -378,7 +380,9 @@ enum ImmersiveArtworkComposer {
                 .cacheIntermediates: false,
             ])
 
-            let layers = buildStillLayers(source: image, seedKey: seedKey, ciContext: ciContext, colorSpace: sRGB)
+            guard let layers = buildStillLayers(source: image, seedKey: seedKey, ciContext: ciContext, colorSpace: sRGB) else {
+                return false
+            }
 
             let fps: Int32 = motion == .animated ? animatedFPS : reducedFPS
             let duration: TimeInterval = motion == .animated ? animatedDuration : reducedDuration
@@ -386,7 +390,6 @@ enum ImmersiveArtworkComposer {
             let frameDuration = CMTimeValue(timeScale / fps)
 
             return try writeMP4(outputURL: outputURL) { adaptor, pixelBufferPool, isReadyForMore in
-                let bounds = CGRect(origin: .zero, size: targetSize)
                 for frame in 0..<totalFrames {
                     try Task.checkCancellation()
                     while !isReadyForMore() {
@@ -402,13 +405,16 @@ enum ImmersiveArtworkComposer {
                         let progress = motion == .animated && totalFrames > 1
                             ? Double(frame) / Double(totalFrames)
                             : 0
-                        let composite = compositeFrame(
+                        guard renderStillFrame(
                             layers: layers,
                             progress: progress,
-                            motion: motion
-                        )
+                            motion: motion,
+                            into: pixelBuffer,
+                            colorSpace: sRGB
+                        ) else {
+                            return false
+                        }
 
-                        ciContext.render(composite, to: pixelBuffer, bounds: bounds, colorSpace: sRGB)
                         let pts = CMTime(value: CMTimeValue(frame) * frameDuration, timescale: timeScale)
                         return adaptor.append(pixelBuffer, withPresentationTime: pts)
                     }
@@ -422,13 +428,13 @@ enum ImmersiveArtworkComposer {
     }
 
     /// Pre-bakes expensive blurred backdrop & feathered uncropped foreground once per track so the
-    /// per-frame loop only blends cached textures with smooth affine motion.
+    /// per-frame loop composites directly in 8-bit BGRA CoreGraphics without CoreImage overhead.
     private static func buildStillLayers(
         source: CGImage,
         seedKey: String,
         ciContext: CIContext,
         colorSpace: CGColorSpace
-    ) -> CompositionLayers {
+    ) -> CompositionLayers? {
         let bounds = CGRect(origin: .zero, size: targetSize)
         // Overscan backdrop slightly so seamless motion never reveals canvas boundaries.
         let backdropMargin: CGFloat = 56
@@ -492,15 +498,14 @@ enum ImmersiveArtworkComposer {
             topProtectedBackdrop = centeredBackdrop
         }
 
-        let bakedBackdrop: CIImage
-        if let baked = ciContext.createCGImage(topProtectedBackdrop, from: CGRect(
-            x: -backdropMargin, y: -backdropMargin, width: overscanSize.width, height: overscanSize.height
-        )) {
-            bakedBackdrop = CIImage(cgImage: baked).transformed(
-                by: CGAffineTransform(translationX: -backdropMargin, y: -backdropMargin)
-            )
-        } else {
-            bakedBackdrop = topProtectedBackdrop
+        let backdropRect = CGRect(
+            x: -backdropMargin,
+            y: -backdropMargin,
+            width: overscanSize.width,
+            height: overscanSize.height
+        )
+        guard let backdropCG = ciContext.createCGImage(topProtectedBackdrop, from: backdropRect) else {
+            return nil
         }
 
         // 2. Uncropped sharp artwork placed with proportion-preserving geometry + feathered seams.
@@ -522,25 +527,25 @@ enum ImmersiveArtworkComposer {
             .composited(over: clearCanvas)
             .cropped(to: bounds)
 
-        var bakedForeground: CIImage?
-        if let edgeMask = makeCoverEdgeMask(placement: placement, canvasSize: targetSize, colorSpace: colorSpace) {
+        let fgCropRect = placement.rect.integral.intersection(bounds)
+        var bakedForegroundCG: CGImage?
+        if !fgCropRect.isEmpty,
+           let edgeMask = makeCoverEdgeMask(placement: placement, canvasSize: targetSize, colorSpace: colorSpace) {
             let masked = applyMask(image: placedCover, mask: edgeMask, bounds: bounds)
-            if let fgCG = ciContext.createCGImage(masked, from: bounds) {
-                bakedForeground = CIImage(cgImage: fgCG)
-            } else {
-                bakedForeground = masked
-            }
+            bakedForegroundCG = ciContext.createCGImage(masked, from: fgCropRect)
         }
 
-        // 3. Soft adaptive accent radial glow near lower seam for gentle breathing motion.
-        let glowCI = accent.flatMap { makeAccentGlow(color: $0, canvasSize: targetSize, colorSpace: colorSpace) }
-        let bottomScrimCI = makeBottomScrim(canvasSize: targetSize)
+        // 3. Soft adaptive accent radial glow & bottom scrim pre-baked as CGImages.
+        let glowCG = accent.flatMap { makeAccentGlowCG(color: $0, canvasSize: targetSize, colorSpace: colorSpace) }
+        let bottomScrimCG = makeBottomScrimCG(canvasSize: targetSize)
 
         return CompositionLayers(
-            backdropCI: bakedBackdrop,
-            foregroundCI: bakedForeground,
-            accentGlowCI: glowCI,
-            bottomScrimCI: bottomScrimCI,
+            backdropCG: backdropCG,
+            backdropRect: backdropRect,
+            foregroundCG: bakedForegroundCG,
+            foregroundRect: fgCropRect,
+            accentGlowCG: glowCG,
+            bottomScrimCG: bottomScrimCG,
             foregroundFocusCenter: CGPoint(x: placement.rect.midX, y: placement.rect.midY)
         )
     }
@@ -604,12 +609,38 @@ enum ImmersiveArtworkComposer {
         }
     }
 
-    private static func compositeFrame(
+    private static func renderStillFrame(
         layers: CompositionLayers,
         progress: Double,
-        motion: ImmersiveArtworkMotionMode
-    ) -> CIImage {
-        let bounds = CGRect(origin: .zero, size: targetSize)
+        motion: ImmersiveArtworkMotionMode,
+        into pixelBuffer: CVPixelBuffer,
+        colorSpace: CGColorSpace
+    ) -> Bool {
+        guard CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess,
+              let baseAddress = CVPixelBufferGetBaseAddress(pixelBuffer) else {
+            return false
+        }
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+
+        guard let ctx = CGContext(
+            data: baseAddress,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return false
+        }
+
+        ctx.interpolationQuality = .medium
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
 
         let theta = 2.0 * Double.pi * progress
@@ -617,41 +648,42 @@ enum ImmersiveArtworkComposer {
         let swayX = motion == .animated ? sin(theta) : 0.0
         let swayY = motion == .animated ? (cos(theta) - 1.0) : 0.0
 
-        // Backdrop: gentle atmospheric breathing scale + seamless orbital drift.
+        // Backdrop: gentle atmospheric breathing scale + seamless orbital drift, overwriting recycled buffer.
         let bgScale = 1.0 + 0.045 * breath
-        let bgTransform = CGAffineTransform(translationX: center.x + 12.0 * swayX, y: center.y + 8.0 * swayY)
-            .scaledBy(x: bgScale, y: bgScale)
-            .translatedBy(x: -center.x, y: -center.y)
-        var frame = layers.backdropCI.transformed(by: bgTransform).cropped(to: bounds)
+        ctx.saveGState()
+        ctx.setBlendMode(.copy)
+        ctx.translateBy(x: center.x + 12.0 * swayX, y: center.y + 8.0 * swayY)
+        ctx.scaleBy(x: bgScale, y: bgScale)
+        ctx.translateBy(x: -center.x, y: -center.y)
+        ctx.draw(layers.backdropCG, in: layers.backdropRect)
+        ctx.restoreGState()
 
-        if let glow = layers.accentGlowCI, motion == .animated {
+        if let glowCG = layers.accentGlowCG, motion == .animated {
             let glowAlpha = 0.08 + 0.06 * breath
-            let glowShift = CGAffineTransform(translationX: 28.0 * swayX, y: 18.0 * swayY)
-            if let matrix = CIFilter(name: "CIColorMatrix") {
-                matrix.setValue(glow.transformed(by: glowShift), forKey: kCIInputImageKey)
-                matrix.setValue(CIVector(x: 0, y: 0, z: 0, w: glowAlpha), forKey: "inputAVector")
-                if let weighted = matrix.outputImage {
-                    frame = weighted.composited(over: frame).cropped(to: bounds)
-                }
-            }
+            ctx.saveGState()
+            ctx.setAlpha(glowAlpha)
+            ctx.draw(glowCG, in: bounds.offsetBy(dx: 28.0 * swayX, dy: 18.0 * swayY))
+            ctx.restoreGState()
         }
 
-        // Sharp cover layer: subtle <=1.6% breathing scale and gentle float around frame center.
-        if let fg = layers.foregroundCI {
+        // Sharp cover layer: subtle <=1.6% breathing scale and gentle float around focus center.
+        if let fgCG = layers.foregroundCG, !layers.foregroundRect.isEmpty {
             let fgScale = 1.0 + 0.016 * breath
             let focus = layers.foregroundFocusCenter
-            let fgTransform = CGAffineTransform(translationX: focus.x, y: focus.y - 3.5 * swayY)
-                .scaledBy(x: fgScale, y: fgScale)
-                .translatedBy(x: -focus.x, y: -focus.y)
-            frame = fg.transformed(by: fgTransform).cropped(to: bounds).composited(over: frame)
+            ctx.saveGState()
+            ctx.translateBy(x: focus.x, y: focus.y - 3.5 * swayY)
+            ctx.scaleBy(x: fgScale, y: fgScale)
+            ctx.translateBy(x: -focus.x, y: -focus.y)
+            ctx.draw(fgCG, in: layers.foregroundRect)
+            ctx.restoreGState()
         }
 
         // Bottom Lock Screen media card scrim (matches BitChord ArtworkMeshBackdropStyle.scrimStops).
-        if let scrim = layers.bottomScrimCI {
-            frame = scrim.composited(over: frame).cropped(to: bounds)
+        if let scrimCG = layers.bottomScrimCG {
+            ctx.draw(scrimCG, in: bounds)
         }
 
-        return frame
+        return true
     }
 
     // MARK: - Non-3:4 Canvas Video -> 3:4 Portrait Loop
@@ -680,7 +712,7 @@ enum ImmersiveArtworkComposer {
             : min(max(assetDuration.seconds.isFinite ? assetDuration.seconds : 6.0, 2.0), maxCanvasVideoDuration)
         let targetFPS: Int32 = motion == .reducedMotion
             ? reducedFPS
-            : min(max(Int32(nominalFPS.rounded()), 18), 30)
+            : min(max(Int32(nominalFPS.rounded()), animatedFPS), 24)
 
         let reader = try AVAssetReader(asset: asset)
         let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: [
@@ -1036,11 +1068,11 @@ enum ImmersiveArtworkComposer {
         return CIImage(cgImage: img).transformed(by: CGAffineTransform(scaleX: size.width, y: 1))
     }
 
-    private static func makeAccentGlow(
+    private static func makeAccentGlowCG(
         color: ThemeColor,
         canvasSize: CGSize,
         colorSpace: CGColorSpace
-    ) -> CIImage? {
+    ) -> CGImage? {
         let w = Int(canvasSize.width)
         let h = Int(canvasSize.height)
         guard let ctx = CGContext(
@@ -1066,10 +1098,10 @@ enum ImmersiveArtworkComposer {
         if let gradient = CGGradient(colorsSpace: colorSpace, colors: cgColors, locations: [0, 1]) {
             ctx.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: radius, options: [])
         }
-        return ctx.makeImage().map(CIImage.init(cgImage:))
+        return ctx.makeImage()
     }
 
-    private static func makeBottomScrim(canvasSize: CGSize) -> CIImage? {
+    private static func makeBottomScrimCG(canvasSize: CGSize) -> CGImage? {
         let sRGB = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let h = Int(canvasSize.height)
         guard let ctx = CGContext(
@@ -1095,7 +1127,11 @@ enum ImmersiveArtworkComposer {
         if let gradient = CGGradient(colorsSpace: sRGB, colors: cgColors, locations: stops.map(\.0)) {
             ctx.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: canvasSize.height), options: [])
         }
-        guard let img = ctx.makeImage() else { return nil }
+        return ctx.makeImage()
+    }
+
+    private static func makeBottomScrim(canvasSize: CGSize) -> CIImage? {
+        guard let img = makeBottomScrimCG(canvasSize: canvasSize) else { return nil }
         return CIImage(cgImage: img).transformed(by: CGAffineTransform(scaleX: canvasSize.width, y: 1))
     }
 

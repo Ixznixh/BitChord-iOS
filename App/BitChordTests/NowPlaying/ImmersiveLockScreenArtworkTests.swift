@@ -57,12 +57,40 @@ final class ImmersiveLockScreenArtworkTests: XCTestCase {
         let duration = try await avAsset.load(.duration).seconds
         XCTAssertGreaterThan(duration, 5.0, "\(label) animated loop should be ~6 seconds")
 
-        // Frame 0 preview must decode reliably via AVAssetImageGenerator at 3:4 aspect.
+        // Frame 0 preview must decode reliably via AVAssetImageGenerator at 3:4 aspect
+        // and preserve top-to-bottom orientation and sRGB channel order (top = orange, bottom = teal).
         let generator = AVAssetImageGenerator(asset: avAsset)
         generator.appliesPreferredTrackTransform = true
         let frame0 = try await generator.image(at: .zero).image
         XCTAssertEqual(frame0.width, 720)
         XCTAssertEqual(frame0.height, 960)
+        if let topColor = sampleRGB(in: frame0, normalizedX: 0.28, normalizedY: 0.30),
+           let bottomColor = sampleRGB(in: frame0, normalizedX: 0.28, normalizedY: 0.58) {
+            XCTAssertGreaterThan(topColor.r, topColor.b, "\(label) top half of sharp cover must retain orange orientation/channel order")
+            XCTAssertGreaterThan(bottomColor.b, bottomColor.r, "\(label) bottom half of sharp cover must retain teal orientation/channel order")
+        } else {
+            XCTFail("\(label) failed to sample frame 0 RGB pixels")
+        }
+    }
+
+    private func sampleRGB(in cgImage: CGImage, normalizedX: CGFloat, normalizedY: CGFloat) -> (r: UInt8, g: UInt8, b: UInt8)? {
+        let w = cgImage.width
+        let h = cgImage.height
+        let px = max(0, min(w - 1, Int(CGFloat(w) * normalizedX)))
+        let py = max(0, min(h - 1, Int(CGFloat(h) * normalizedY)))
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let cs = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: &rgba,
+            width: 1,
+            height: 1,
+            bitsPerComponent: 8,
+            bytesPerRow: 4,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.draw(cgImage, in: CGRect(x: -px, y: -(h - 1 - py), width: w, height: h))
+        return (rgba[0], rgba[1], rgba[2])
     }
 
     func testAnimated3x4GenerationProducesSilentPortraitH264MP4FromSquareAndWideArtwork() async throws {
