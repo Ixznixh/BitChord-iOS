@@ -95,7 +95,8 @@ struct NowPlayingScreen: View {
         .task(id: meshKey) {
             model.clearLiveCanvasBlur()
             let url = PlayerArtworkLoader.url(for: player.currentSong)
-            async let tintTask: Void = model.tint.load(url, artPixels: ArtworkSize.player)
+            let tintModel = model.tint
+            async let tintTask: Void = tintModel.load(url, artPixels: ArtworkSize.player)
             if settings.legacyMeshGradient {
                 await model.legacyPalette.load(url)
             } else {

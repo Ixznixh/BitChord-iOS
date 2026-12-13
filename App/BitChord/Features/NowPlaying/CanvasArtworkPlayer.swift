@@ -522,7 +522,7 @@ final class PlayerCanvasUIView: UIView {
         readTimer = nil
     }
 
-    @objc private func handleDisplayTick(_ link: CADisplayLink) {
+    @objc fileprivate func handleDisplayTick(_ link: CADisplayLink) {
         guard displayed, wantsPlay, let output = videoOutput, let item = player?.currentItem else { return }
         attachOutput(to: item)
         let hostTime = link.targetTimestamp > 0 ? link.targetTimestamp : CACurrentMediaTime()
@@ -666,6 +666,7 @@ private final class DisplayLinkProxy: NSObject {
         self.owner = owner
     }
 
+    @MainActor
     @objc func tick(_ link: CADisplayLink) {
         owner?.handleDisplayTick(link)
     }
