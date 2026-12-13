@@ -1,5 +1,6 @@
 import BitChordCore
 import SwiftUI
+import WidgetKit
 import XCTest
 @testable import BitChord
 
