@@ -1,4 +1,5 @@
 import BitChordCore
+import CoreText
 import SwiftUI
 import WidgetKit
 import XCTest
@@ -361,6 +362,157 @@ final class HomeScreenWidgetTests: XCTestCase {
             ),
             "2x2 dark appearance"
         )
+    }
+
+    func testBundledFigtreeFontsAndLicenseAreRegisteredInWidgetExtension() throws {
+        WidgetTypography.ensureRegistered()
+
+        for fileName in WidgetTypography.fontFileNames {
+            let base = (fileName as NSString).deletingPathExtension
+            let ext = (fileName as NSString).pathExtension
+            XCTAssertNotNil(
+                Bundle.main.url(forResource: base, withExtension: ext)
+                    ?? Bundle.main.url(forResource: base, withExtension: ext, subdirectory: "Fonts"),
+                "\(fileName) must be bundled for app previews and tests"
+            )
+        }
+        XCTAssertNotNil(
+            Bundle.main.url(forResource: "Figtree-OFL", withExtension: "txt")
+                ?? Bundle.main.url(forResource: "Figtree-OFL", withExtension: "txt", subdirectory: "Fonts"),
+            "Open-source font license Figtree-OFL.txt must be bundled locally"
+        )
+
+        XCTAssertNotNil(UIFont(name: WidgetTypography.regularFontName, size: 11), "Figtree-Regular must resolve")
+        XCTAssertNotNil(UIFont(name: WidgetTypography.semiBoldFontName, size: 15), "Figtree-SemiBold must resolve")
+        XCTAssertNotNil(UIFont(name: WidgetTypography.boldFontName, size: 13.5), "Figtree-Bold must resolve")
+
+        let widgetExtensionURL = try XCTUnwrap(
+            Bundle.main.builtInPlugInsURL?.appendingPathComponent("BitChordWidgetExtension.appex"),
+            "BitChordWidgetExtension.appex must be embedded in PlugIns"
+        )
+        let widgetBundle = try XCTUnwrap(Bundle(url: widgetExtensionURL), "Widget extension bundle must load")
+        let widgetFonts = widgetBundle.object(forInfoDictionaryKey: "UIAppFonts") as? [String] ?? []
+        for fileName in WidgetTypography.fontFileNames {
+            XCTAssertTrue(widgetFonts.contains(fileName), "BitChordWidget-Info.plist must register \(fileName) in UIAppFonts")
+            let base = (fileName as NSString).deletingPathExtension
+            let ext = (fileName as NSString).pathExtension
+            XCTAssertNotNil(
+                widgetBundle.url(forResource: base, withExtension: ext)
+                    ?? widgetBundle.url(forResource: base, withExtension: ext, subdirectory: "Fonts"),
+                "BitChordWidgetExtension.appex must bundle \(fileName)"
+            )
+        }
+        XCTAssertNotNil(
+            widgetBundle.url(forResource: "Figtree-OFL", withExtension: "txt")
+                ?? widgetBundle.url(forResource: "Figtree-OFL", withExtension: "txt", subdirectory: "Fonts"),
+            "BitChordWidgetExtension.appex must bundle Figtree-OFL.txt"
+        )
+    }
+
+    func testWidgetTypographySpecsAndMultilingualCoreTextFallbacks() throws {
+        WidgetTypography.ensureRegistered()
+        XCTAssertLessThan(WidgetTypography.titleTracking, 0)
+        XCTAssertLessThan(WidgetTypography.artistTracking, 0)
+        XCTAssertEqual(WidgetTypography.smallTitleSize, 13.5)
+        XCTAssertEqual(WidgetTypography.smallArtistSize, 11)
+        XCTAssertEqual(WidgetTypography.mediumTitleSize, 14)
+        XCTAssertEqual(WidgetTypography.mediumArtistSize, 11.5)
+
+        let titleCTFont = CTFontCreateWithName(WidgetTypography.boldFontName as CFString, 13.5, nil)
+        XCTAssertEqual(CTFontCopyPostScriptName(titleCTFont) as String, WidgetTypography.boldFontName)
+
+        let artistCTFont = CTFontCreateWithName(WidgetTypography.regularFontName as CFString, 11, nil)
+        XCTAssertEqual(CTFontCopyPostScriptName(artistCTFont) as String, WidgetTypography.regularFontName)
+
+        // Latin should render directly via Figtree-Bold; Tamil, Malayalam, and Hindi must resolve
+        // non-zero glyphs via native CoreText fallback fonts without missing-glyph boxes.
+        for (script, sample, expectFigtree) in [
+            ("Latin", "Paatha Oru Lookula", true),
+            ("Tamil", "பார்த்தா ஒரு லுக்குல", false),
+            ("Malayalam", "മലയാളം ഗാനം", false),
+            ("Hindi", "तुम ही हो", false),
+        ] {
+            let attr = NSAttributedString(
+                string: sample,
+                attributes: [NSAttributedString.Key(kCTFontAttributeName as String): titleCTFont]
+            )
+            let line = CTLineCreateWithAttributedString(attr)
+            let runs = (CTLineGetGlyphRuns(line) as? [CTRun]) ?? []
+            XCTAssertFalse(runs.isEmpty, "\(script) sample must produce CoreText glyph runs")
+            var hasNonZeroGlyph = false
+            var usesFigtree = false
+            for run in runs {
+                let count = CTRunGetGlyphCount(run)
+                guard count > 0 else { continue }
+                var glyphs = [CGGlyph](repeating: 0, count: count)
+                CTRunGetGlyphs(run, CFRangeMake(0, count), &glyphs)
+                XCTAssertTrue(glyphs.allSatisfy { $0 != 0 }, "\(script) sample contains missing .notdef glyph")
+                hasNonZeroGlyph = true
+                if let runFont = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String] as? UIFont,
+                   runFont.fontName == WidgetTypography.boldFontName {
+                    usesFigtree = true
+                }
+            }
+            XCTAssertTrue(hasNonZeroGlyph, "\(script) sample rendered zero glyphs")
+            XCTAssertEqual(usesFigtree, expectFigtree, "\(script) font fallback mismatch")
+        }
+    }
+
+    func testMultilingualAndAccessibleWidgetTypographyRendersAcrossAppearances() throws {
+        let art = SystemWidgetGallery.sampleArt
+        let multilingualSamples = [
+            ("Tamil", "பார்த்தா ஒரு லுக்குல நீயும் பார்த்தா", "சந்தோஷ் தயாநிதி"),
+            ("Malayalam", "മലയാളം രാത്രി ഗാനം നീണ്ട പേര്", "വിനീത് ശ്രീനിവാസൻ"),
+            ("Hindi", "तुम ही हो अब तुम ही हो ज़िन्दगी", "अरिजीत सिंह और मित्र"),
+        ]
+
+        for (label, title, artist) in multilingualSamples {
+            let snap = NowPlayingSnapshot(
+                videoId: "ml-\(label)",
+                title: title,
+                artist: artist,
+                isPlaying: true,
+                isLiked: false,
+                shuffleEnabled: false,
+                repeatMode: "OFF",
+                hasNext: true,
+                hasPrevious: true,
+                positionMs: 45_000,
+                durationMs: 200_000,
+                updatedAt: Date(),
+                backgroundColors: WidgetPaletteColors(
+                    primaryRed: 0.04, primaryGreen: 0.30, primaryBlue: 0.44,
+                    secondaryRed: 0.03, secondaryGreen: 0.22, secondaryBlue: 0.34
+                )
+            )
+            for (modeName, mode) in [("normal", WidgetRenderingMode.fullColor), ("clear", WidgetRenderingMode.accented)] {
+                let small = CompactWidgetView(snapshot: snap, art: art, canvas: .inline, forcedRenderingMode: mode)
+                    .frame(width: 158, height: 158)
+                    .dynamicTypeSize(.xLarge)
+                let smallRenderer = ImageRenderer(content: small)
+                smallRenderer.scale = 1
+                let smallCG = try XCTUnwrap(smallRenderer.cgImage, "\(label) Small \(modeName) render failed")
+                XCTAssertEqual(smallCG.width, 158)
+                XCTAssertEqual(smallCG.height, 158)
+
+                let medium = WideWidgetView(snapshot: snap, art: art, canvas: .inline, forcedRenderingMode: mode)
+                    .frame(width: 338, height: 158)
+                    .dynamicTypeSize(.xLarge)
+                let mediumRenderer = ImageRenderer(content: medium)
+                mediumRenderer.scale = 1
+                let mediumCG = try XCTUnwrap(mediumRenderer.cgImage, "\(label) Medium \(modeName) render failed")
+                XCTAssertEqual(mediumCG.width, 338)
+                XCTAssertEqual(mediumCG.height, 158)
+            }
+            assertRendered(
+                hostAndLayOut(
+                    PillWidgetView(snapshot: snap, art: art, canvas: .inline)
+                        .frame(width: 338, height: 158)
+                        .dynamicTypeSize(.xLarge)
+                ),
+                "Pill \(label) accessibility xLarge"
+            )
+        }
     }
 
     private func rgbaPixels(of cgImage: CGImage) throws -> [UInt8] {

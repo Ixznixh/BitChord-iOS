@@ -1,4 +1,5 @@
 import AppIntents
+import CoreText
 import SwiftUI
 import UIKit
 import WidgetKit
@@ -290,6 +291,67 @@ private extension View {
     }
 }
 
+/// Spotify Mix-inspired widget typography backed by bundled Figtree static weights (OFL-1.1),
+/// preserving CoreText's native multilingual fallback cascade for Tamil, Malayalam, Hindi, etc.
+enum WidgetTypography {
+    static let regularFontName = "Figtree-Regular"
+    static let semiBoldFontName = "Figtree-SemiBold"
+    static let boldFontName = "Figtree-Bold"
+    static let fontFileNames = ["Figtree-Regular.ttf", "Figtree-SemiBold.ttf", "Figtree-Bold.ttf"]
+
+    static let smallTitleSize: CGFloat = 13.5
+    static let smallArtistSize: CGFloat = 11
+    static let mediumTitleSize: CGFloat = 14
+    static let mediumArtistSize: CGFloat = 11.5
+    static let pillTitleSize: CGFloat = 15
+
+    static let titleTracking: CGFloat = -0.30
+    static let artistTracking: CGFloat = -0.10
+    static let pillTitleTracking: CGFloat = -0.20
+    static let titleLineSpacing: CGFloat = -0.5
+    static let titleArtistSpacing: CGFloat = 2.5
+
+    private static let registrationOnce: Void = {
+        for filename in fontFileNames {
+            let name = (filename as NSString).deletingPathExtension
+            let ext = (filename as NSString).pathExtension
+            guard let url = Bundle.main.url(forResource: name, withExtension: ext)
+                ?? Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "Fonts")
+            else { continue }
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }()
+
+    /// Registers bundled widget fonts on demand if rendered outside a `UIAppFonts` host process.
+    static func ensureRegistered() {
+        _ = registrationOnce
+    }
+
+    static func titleFont(size: CGFloat) -> Font {
+        ensureRegistered()
+        if UIFont(name: boldFontName, size: size) != nil {
+            return .custom(boldFontName, size: size, relativeTo: .subheadline)
+        }
+        return .system(size: size, weight: .bold)
+    }
+
+    static func artistFont(size: CGFloat) -> Font {
+        ensureRegistered()
+        if UIFont(name: regularFontName, size: size) != nil {
+            return .custom(regularFontName, size: size, relativeTo: .caption)
+        }
+        return .system(size: size, weight: .regular)
+    }
+
+    static func pillTitleFont(size: CGFloat) -> Font {
+        ensureRegistered()
+        if UIFont(name: semiBoldFontName, size: size) != nil {
+            return .custom(semiBoldFontName, size: size, relativeTo: .callout)
+        }
+        return .system(size: size, weight: .semibold)
+    }
+}
+
 /// Layout metrics shared across Spotify-style Small and Medium widgets and regression tests.
 enum WidgetLayoutMetrics {
     static let contentPadding: CGFloat = 14
@@ -336,18 +398,20 @@ struct CompactWidgetView: View {
                     Spacer(minLength: 4)
 
                     HStack(alignment: .center, spacing: 8) {
-                        VStack(alignment: .leading, spacing: 1.5) {
+                        VStack(alignment: .leading, spacing: WidgetTypography.titleArtistSpacing) {
                             Text(face.title)
-                                .font(.system(size: 13.5, weight: .bold))
+                                .font(WidgetTypography.titleFont(size: WidgetTypography.smallTitleSize))
+                                .tracking(WidgetTypography.titleTracking)
                                 .foregroundStyle(.white)
                                 .lineLimit(2)
-                                .lineSpacing(-1.5)
+                                .lineSpacing(WidgetTypography.titleLineSpacing)
                                 .truncationMode(.tail)
                                 .fixedSize(horizontal: false, vertical: true)
                             if face.hasTrack, let artist = face.artist {
                                 Text(artist)
-                                    .font(.system(size: 11, weight: .regular))
-                                    .foregroundStyle(.white.opacity(0.76))
+                                    .font(WidgetTypography.artistFont(size: WidgetTypography.smallArtistSize))
+                                    .tracking(WidgetTypography.artistTracking)
+                                    .foregroundStyle(.white.opacity(0.78))
                                     .lineLimit(1)
                                     .truncationMode(.tail)
                             }
@@ -403,17 +467,19 @@ struct WideWidgetView: View {
                         .frame(width: 54, height: 54)
                         .accessibilityLabel(SharedStrings.widgetArtwork)
 
-                    VStack(alignment: .leading, spacing: 1.5) {
+                    VStack(alignment: .leading, spacing: WidgetTypography.titleArtistSpacing) {
                         Text(face.title)
-                            .font(.system(size: 14, weight: .bold))
+                            .font(WidgetTypography.titleFont(size: WidgetTypography.mediumTitleSize))
+                            .tracking(WidgetTypography.titleTracking)
                             .foregroundStyle(.white)
                             .lineLimit(face.hasTrack ? 2 : 1)
-                            .lineSpacing(-1.5)
+                            .lineSpacing(WidgetTypography.titleLineSpacing)
                             .truncationMode(.tail)
                         if face.hasTrack, let artist = face.artist {
                             Text(artist)
-                                .font(.system(size: 11.5, weight: .regular))
-                                .foregroundStyle(.white.opacity(0.76))
+                                .font(WidgetTypography.artistFont(size: WidgetTypography.mediumArtistSize))
+                                .tracking(WidgetTypography.artistTracking)
+                                .foregroundStyle(.white.opacity(0.78))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                         }
@@ -492,9 +558,11 @@ struct PillWidgetView: View {
                 .accessibilityLabel(SharedStrings.widgetArtwork)
             VStack(alignment: .leading, spacing: 0) {
                 Text(face.pillTitle)
-                    .font(.system(.callout, weight: .semibold))
+                    .font(WidgetTypography.pillTitleFont(size: WidgetTypography.pillTitleSize))
+                    .tracking(WidgetTypography.pillTitleTracking)
                     .foregroundStyle(.white)
                     .lineLimit(1)
+                    .truncationMode(.tail)
                     .padding(.horizontal, 10)
                 HStack(spacing: 0) {
                     WidgetControl(intent: ToggleLikeIntent(), symbol: face.likeSymbol, label: face.likeLabel,

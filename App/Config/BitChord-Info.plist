@@ -75,5 +75,11 @@
 	<string>$(SNAPCHAT_CLIENT_ID)</string>
 	<key>SCSDKRedirectUrl</key>
 	<string>bitchord://snapchat-callback</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Figtree-Regular.ttf</string>
+		<string>Figtree-SemiBold.ttf</string>
+		<string>Figtree-Bold.ttf</string>
+	</array>
 </dict>
 </plist>
