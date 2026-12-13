@@ -151,6 +151,7 @@ jobs:
               fi
             done
           fi
+          STATUS=0
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -resultBundlePath "$RUNNER_TEMP/BitChord.xcresult" \
@@ -159,7 +160,10 @@ jobs:
             -retry-tests-on-failure -test-iterations 2 \
             -collect-test-diagnostics never \
             "${EXTRA_ARGS[@]}" \
-            | xcbeautify --is-ci --renderer github-actions
+            2>&1 | tee "$RUNNER_TEMP/test.log" | xcbeautify --is-ci --renderer github-actions || STATUS=$?
+          echo "=== Suite Execution Summary ==="
+          grep -E "(Test Suite '.*' (passed|failed)|Executed [0-9]+ tests|\*\* TEST (SUCCEEDED|FAILED) \*\*|Failing tests:|failed \(|skipped \()" "$RUNNER_TEMP/test.log" | tail -n 120 || true
+          exit "$STATUS"
 
       - name: Upload test results
         if: failure()
@@ -171,5 +175,6 @@ jobs:
           path: |
             ${{ runner.temp }}/*.xcresult
             ${{ runner.temp }}/build.log
+            ${{ runner.temp }}/test.log
           if-no-files-found: ignore
           retention-days: 7
