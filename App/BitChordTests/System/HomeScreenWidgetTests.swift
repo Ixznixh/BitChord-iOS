@@ -439,22 +439,30 @@ final class HomeScreenWidgetTests: XCTestCase {
             let line = CTLineCreateWithAttributedString(attr)
             let runs = (CTLineGetGlyphRuns(line) as? [CTRun]) ?? []
             XCTAssertFalse(runs.isEmpty, "\(script) sample must produce CoreText glyph runs")
-            var hasNonZeroGlyph = false
-            var usesFigtree = false
+            var hasNonWhitespaceRun = false
             for run in runs {
                 let count = CTRunGetGlyphCount(run)
                 guard count > 0 else { continue }
                 var glyphs = [CGGlyph](repeating: 0, count: count)
                 CTRunGetGlyphs(run, CFRangeMake(0, count), &glyphs)
                 XCTAssertTrue(glyphs.allSatisfy { $0 != 0 }, "\(script) sample contains missing .notdef glyph")
-                hasNonZeroGlyph = true
-                if let runFont = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String] as? UIFont,
-                   runFont.fontName == WidgetTypography.boldFontName {
-                    usesFigtree = true
+
+                let cfRange = CTRunGetStringRange(run)
+                let substring = (sample as NSString).substring(with: NSRange(location: cfRange.location, length: cfRange.length))
+                guard substring.contains(where: { !$0.isWhitespace }) else { continue }
+                hasNonWhitespaceRun = true
+
+                let runFont = try XCTUnwrap(
+                    (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String] as? UIFont,
+                    "\(script) run must carry CTFont"
+                )
+                if expectFigtree {
+                    XCTAssertEqual(runFont.fontName, WidgetTypography.boldFontName, "\(script) text run must use Figtree-Bold")
+                } else {
+                    XCTAssertNotEqual(runFont.fontName, WidgetTypography.boldFontName, "\(script) script run must use native system fallback font")
                 }
             }
-            XCTAssertTrue(hasNonZeroGlyph, "\(script) sample rendered zero glyphs")
-            XCTAssertEqual(usesFigtree, expectFigtree, "\(script) font fallback mismatch")
+            XCTAssertTrue(hasNonWhitespaceRun, "\(script) sample rendered zero non-whitespace runs")
         }
     }
 
