@@ -168,10 +168,17 @@ struct WidgetArtTile: View {
         Group {
             if let image {
                 if #available(iOS 18.0, *) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .widgetAccentedRenderingMode(activeMode == .accented ? .desaturated : .fullColor)
-                        .scaledToFill()
+                    if activeMode == .accented {
+                        Image(uiImage: image)
+                            .resizable()
+                            .widgetAccentedRenderingMode(.desaturated)
+                            .scaledToFill()
+                    } else {
+                        Image(uiImage: image)
+                            .resizable()
+                            .widgetAccentedRenderingMode(.fullColor)
+                            .scaledToFill()
+                    }
                 } else {
                     Image(uiImage: image)
                         .resizable()

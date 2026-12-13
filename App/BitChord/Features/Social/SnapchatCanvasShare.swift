@@ -5,6 +5,7 @@ import CoreGraphics
 import CoreImage
 import CoreText
 import CoreVideo
+import ImageIO
 import Observation
 import Photos
 import SwiftUI
@@ -783,8 +784,7 @@ enum SnapchatCanvasExporter {
 // MARK: - Photos Saving Helper
 
 enum SnapchatPhotos {
-    @Sendable
-    static func saveArtifact(_ artifact: SnapchatShareArtifact) async -> Bool {
+    static let saveArtifact: @Sendable (SnapchatShareArtifact) async -> Bool = { artifact in
         if artifact.isAnimatedCanvas {
             let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
             guard status == .authorized || status == .limited else { return false }
