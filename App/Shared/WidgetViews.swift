@@ -461,11 +461,13 @@ struct WideWidgetView: View {
             .padding(.horizontal, WidgetLayoutMetrics.contentPadding)
             .padding(.top, 13)
             .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
             if face.hasTrack, (snapshot?.durationMs ?? 0) > 0 {
                 WidgetProgressBar(snapshot: snapshot, height: WidgetLayoutMetrics.progressBarHeight, forcedRenderingMode: forcedRenderingMode)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .widgetBackground(canvas) {
             WidgetAdaptiveBackground(colors: snapshot?.backgroundColors, forcedRenderingMode: forcedRenderingMode)

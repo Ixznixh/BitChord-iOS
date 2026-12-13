@@ -409,7 +409,8 @@ enum SnapchatCanvasAudioStatus: Equatable, Sendable {
 /// Evaluates whether a track's audio source explicitly permits export & redistribution
 /// without capturing system audio, bypassing DRM, or extracting restricted streams.
 enum SnapchatAudioExportPolicy {
-    nonisolated static func evaluate(
+    @MainActor
+    static func evaluate(
         song: Song,
         localOrigin: LocalTrackOrigin?,
         preferredStartSeconds: Double = 0,
