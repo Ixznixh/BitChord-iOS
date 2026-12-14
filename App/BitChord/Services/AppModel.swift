@@ -292,11 +292,23 @@ final class AppModel {
         streamFacts = facts
         let processors = PlaybackDeckID.allCases.map { _ in AudioDSPProcessor(facts: facts) }
         dspProcessors = processors
+        let staticArtworkModelBox = StaticArtworkModelBox()
         engine = AudioPlayerEngine(configuration: AudioPlayerEngine.Configuration(
             audioProcessorFactory: { deck in processors[deck == .a ? 0 : 1] },
             integratesWithSystem: launch.integratesWithSystem,
             remoteCommandCenter: launch.integratesWithSystem ? SystemRemoteCommandCenter(showsSkipIntervals: false, showsFeedbackCommands: true) : nil,
-            artworkSession: BitChordHTTP.session
+            artworkSession: BitChordHTTP.session,
+            staticArtworkSyncProvider: { item in
+                LockScreenStaticArtwork.syncImage(for: item)
+            },
+            staticArtworkAsyncProvider: { item in
+                await LockScreenStaticArtwork.resolveImage(for: item) { song in
+                    let service = await MainActor.run {
+                        staticArtworkModelBox.model.map(LiveDownloadsService.init(model:))
+                    }
+                    return await service?.remoteArtwork(for: song)
+                }
+            }
         ))
         queue = PlaybackQueueController(
             settings: settings,
@@ -392,6 +404,7 @@ final class AppModel {
         let alignment = versionAlignment
         player.versionAligner = { source, target in await alignment.offset(from: source, to: target) }
         alignment.publishStatus(to: player)
+        staticArtworkModelBox.model = self
     }
 
     /// The live app: shared settings, the Keychain, the shared InnerTube client, the disk cache.
@@ -482,7 +495,13 @@ final class AppModel {
         let canvasRepo = self.canvas
         let appSettings = self.settings
         let netMonitor = self.network
-        let canvasWarmer = PlayerArtworkWarmer { song in
+        let canvasWarmer = PlayerArtworkWarmer { [weak self] song in
+            let downloads = await MainActor.run {
+                self.map(LiveDownloadsService.init(model:))
+            }
+            await LockScreenStaticArtwork.prewarm(song: song) { s in
+                await downloads?.remoteArtwork(for: s)
+            }
             guard song.localUri == nil else { return }
             let (allowed, spotifyFirst) = await MainActor.run {
                 (
@@ -740,4 +759,9 @@ private struct SpotifyTokenStoreAdapter: SpotifyLibraryAuth {
         let clientToken = await store.clientToken()
         return SpotifyLibraryTokens(bearer: bearer, clientToken: clientToken)
     }
+}
+
+@MainActor
+private final class StaticArtworkModelBox {
+    weak var model: AppModel?
 }

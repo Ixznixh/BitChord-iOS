@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreGraphics
 import CryptoKit
 import Foundation
 import ImageIO
@@ -263,62 +264,136 @@ enum NowPlayingInfoBuilder {
 /// skipped-through queue can't land its covers out of order.
 @MainActor
 final class NowPlayingArtworkLoader {
+    typealias SyncProvider = @MainActor (PlayableItem) -> CGImage?
+    typealias AsyncProvider = @Sendable (PlayableItem) async -> CGImage?
+
     private let session: URLSession
+    private let syncProvider: SyncProvider?
+    private let asyncProvider: AsyncProvider?
     private var task: Task<Void, Never>?
+    private var loadedKey: String?
+    private var failedKey: String?
     private(set) var loadedURL: URL?
     private(set) var artwork: MPMediaItemArtwork?
     /// A cover that could not be fetched or decoded: settled, so it is not retried on every
     /// publish, and nothing waits on it any longer.
     private(set) var failedURL: URL?
 
-    init(session: URLSession) {
-        self.session = session
+    var supportsCustomProvider: Bool {
+        syncProvider != nil || asyncProvider != nil
     }
 
-    /// Loads `url` unless it is already this loader's subject (loaded, loading, or failed): the
-    /// engine calls this on every publish, and restarting an in-flight fetch on each tick would
-    /// never let a slow cover finish. Calls `completion` once it settles: with the artwork on
-    /// success, with nil when the cover cannot be fetched or decoded.
-    func load(_ url: URL?, completion: @escaping @MainActor (MPMediaItemArtwork?) -> Void) {
-        guard url != loadedURL else { return }
+    init(
+        session: URLSession,
+        syncProvider: SyncProvider? = nil,
+        asyncProvider: AsyncProvider? = nil
+    ) {
+        self.session = session
+        self.syncProvider = syncProvider
+        self.asyncProvider = asyncProvider
+    }
+
+    /// Loads artwork for `item` unless it is already this loader's subject (loaded, loading, or failed).
+    /// When `syncProvider` hits (e.g. warmed RAM cache on track switch), updates `artwork` immediately
+    /// without an intermediate `nil` publish.
+    func load(_ item: PlayableItem, completion: @escaping @MainActor (MPMediaItemArtwork?) -> Void) {
+        let url = item.artworkURL
+        let key = supportsCustomProvider
+            ? "\(item.id)|\(url?.absoluteString ?? "")"
+            : (url?.absoluteString ?? "")
+        if url == nil && !supportsCustomProvider {
+            if loadedKey == nil && loadedURL == nil && artwork == nil { return }
+            cancel()
+            return
+        }
+        guard key != loadedKey else { return }
         task?.cancel()
+        task = nil
+        loadedKey = key
         loadedURL = url
         artwork = nil
         failedURL = nil
-        guard let url else { return }
+        failedKey = nil
+
+        if let cg = syncProvider?(item), let mediaArt = Self.mediaArtwork(from: cg) {
+            artwork = mediaArt
+            return
+        }
+
+        guard url != nil || asyncProvider != nil else { return }
         let session = self.session
+        let asyncProvider = self.asyncProvider
         task = Task { [weak self] in
-            let data = try? await session.data(from: url).0
-            guard !Task.isCancelled, let self, self.loadedURL == url else { return }
-            guard let data, let artwork = Self.artwork(from: data) else {
+            let resolved: MPMediaItemArtwork?
+            if let asyncProvider, let cg = await asyncProvider(item) {
+                resolved = Self.mediaArtwork(from: cg)
+            } else if let url, let data = try? await session.data(from: url).0 {
+                resolved = Self.artwork(from: data)
+            } else {
+                resolved = nil
+            }
+            guard !Task.isCancelled, let self, self.loadedKey == key else { return }
+            guard let resolved else {
                 self.failedURL = url
+                self.failedKey = key
                 completion(nil)
                 return
             }
-            self.artwork = artwork
-            completion(artwork)
+            self.artwork = resolved
+            completion(resolved)
         }
+    }
+
+    /// Backwards-compatible URL-only load helper.
+    func load(_ url: URL?, completion: @escaping @MainActor (MPMediaItemArtwork?) -> Void) {
+        let placeholder = PlayableItem(
+            id: url?.absoluteString ?? "",
+            title: "",
+            artist: "",
+            artworkURL: url,
+            source: .asset { throw CancellationError() }
+        )
+        load(placeholder, completion: completion)
+    }
+
+    func isLoaded(for item: PlayableItem) -> Bool {
+        if supportsCustomProvider {
+            let key = "\(item.id)|\(item.artworkURL?.absoluteString ?? "")"
+            return loadedKey == key
+        }
+        return loadedURL == item.artworkURL
+    }
+
+    func hasFailed(for item: PlayableItem) -> Bool {
+        if supportsCustomProvider {
+            let key = "\(item.id)|\(item.artworkURL?.absoluteString ?? "")"
+            return failedKey == key
+        }
+        return failedURL == item.artworkURL
     }
 
     /// A new item gets its own try at a cover that failed for an earlier one (say the network
     /// dropped on an album's first song): failure is settled per item, not for good.
     func forgetFailure() {
-        guard failedURL != nil else { return }
+        guard failedURL != nil || failedKey != nil else { return }
         failedURL = nil
+        failedKey = nil
         loadedURL = nil
+        loadedKey = nil
     }
 
     func cancel() {
         task?.cancel()
         task = nil
         loadedURL = nil
+        loadedKey = nil
         artwork = nil
         failedURL = nil
+        failedKey = nil
     }
 
-    nonisolated static func artwork(from data: Data) -> MPMediaItemArtwork? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+    nonisolated static func mediaArtwork(from image: CGImage) -> MPMediaItemArtwork? {
+        guard image.width > 0, image.height > 0 else { return nil }
         let size = CGSize(width: image.width, height: image.height)
         #if canImport(UIKit)
         let platformImage = UIImage(cgImage: image)
@@ -326,5 +401,11 @@ final class NowPlayingArtworkLoader {
         let platformImage = NSImage(cgImage: image, size: size)
         #endif
         return MPMediaItemArtwork(boundsSize: size) { _ in platformImage }
+    }
+
+    nonisolated static func artwork(from data: Data) -> MPMediaItemArtwork? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        return mediaArtwork(from: image)
     }
 }

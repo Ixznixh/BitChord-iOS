@@ -146,6 +146,8 @@ final class PlaybackSourceFactory {
     func item(for song: Song) -> PlayableItem {
         var item = PlayableItem(song: song, source: source(for: song), loudnessDb: facts.trackLoudness(song.videoId))
         item.id = engineItemID(for: song)
+        // Use the same high-resolution 1200 px cover rung as Big Player for static Lock Screen artwork.
+        item.artworkURL = song.artworkURL(at: ArtworkSize.player) ?? item.artworkURL
         if let stream = facts.stream(for: item.id), stream.format != StreamFormat() {
             item.declaredFormat = stream.format
         } else if let badge = Self.declaredFormat(ofDownloadBadge: song.downloadFormat) {

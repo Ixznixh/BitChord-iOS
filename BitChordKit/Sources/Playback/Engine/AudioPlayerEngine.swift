@@ -34,6 +34,10 @@ public final class AudioPlayerEngine {
         public var remoteCommandCenter: RemoteCommandRegistering?
         /// Fetches lock-screen artwork.
         public var artworkSession: URLSession
+        /// Optional synchronous lock-screen artwork hit (e.g. warmed RAM cache on track switch).
+        public var staticArtworkSyncProvider: (@MainActor (PlayableItem) -> CGImage?)?
+        /// Optional async static lock-screen artwork resolver (disk cache, remote NAS, embedded tags, non-square extension).
+        public var staticArtworkAsyncProvider: (@Sendable (PlayableItem) async -> CGImage?)?
         public var skipSilencePolicy: SkipSilencePolicy
         /// Decode each track ahead with `AVAssetReader` to find silent spans before the playhead
         /// reaches them. Off leaves skip silence to the tap's live detector alone.
@@ -51,6 +55,8 @@ public final class AudioPlayerEngine {
             nowPlayingPublisher: NowPlayingPublishing? = nil,
             remoteCommandCenter: RemoteCommandRegistering? = nil,
             artworkSession: URLSession = BitChordHTTP.session,
+            staticArtworkSyncProvider: (@MainActor (PlayableItem) -> CGImage?)? = nil,
+            staticArtworkAsyncProvider: (@Sendable (PlayableItem) async -> CGImage?)? = nil,
             skipSilencePolicy: SkipSilencePolicy = .standard,
             scansAheadForSilence: Bool = true,
             positionUpdateInterval: TimeInterval = 0.25,
@@ -61,6 +67,8 @@ public final class AudioPlayerEngine {
             self.nowPlayingPublisher = nowPlayingPublisher
             self.remoteCommandCenter = remoteCommandCenter
             self.artworkSession = artworkSession
+            self.staticArtworkSyncProvider = staticArtworkSyncProvider
+            self.staticArtworkAsyncProvider = staticArtworkAsyncProvider
             self.skipSilencePolicy = skipSilencePolicy
             self.scansAheadForSilence = scansAheadForSilence
             self.positionUpdateInterval = positionUpdateInterval
@@ -255,7 +263,11 @@ public final class AudioPlayerEngine {
         deckB = PlaybackDeck(id: .b, processor: processors[.b])
         active = deckA
         standby = deckB
-        artwork = NowPlayingArtworkLoader(session: configuration.artworkSession)
+        artwork = NowPlayingArtworkLoader(
+            session: configuration.artworkSession,
+            syncProvider: configuration.staticArtworkSyncProvider,
+            asyncProvider: configuration.staticArtworkAsyncProvider
+        )
         nowPlaying = configuration.nowPlayingPublisher
             ?? (configuration.integratesWithSystem ? SystemNowPlayingCenter() : nil)
         remoteCommands = configuration.remoteCommandCenter

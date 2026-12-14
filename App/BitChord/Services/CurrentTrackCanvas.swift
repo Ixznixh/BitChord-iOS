@@ -3,7 +3,6 @@ import BitChordCore
 import Canvas
 import Foundation
 import MediaPlayer
-import NetworkLibrary
 import Observation
 import UIKit
 import Playback
@@ -46,12 +45,6 @@ final class CurrentTrackCanvas {
     /// Why the 3:4 tall clip is not wanted here, nil when it is (an iPhone whose system lists
     /// the 3x4 key): it is only fetched when it has somewhere to go. Injectable for tests.
     private let tallSkip: @MainActor () -> String?
-    /// Produces an adaptive 3:4 portrait MP4 from static artwork when no tall Canvas clip is
-    /// available (or for offline/downloaded songs). Injectable for tests.
-    private let still3x4Generator: @Sendable (Song, ImmersiveArtworkMotionMode) async -> ImmersiveArtworkAsset?
-    /// Re-composes a non-3:4 Canvas clip (e.g. 9:16 or 1:1) into a 3:4 portrait MP4 when no
-    /// native tall Canvas clip exists. Injectable for tests.
-    private let video3x4Generator: @Sendable (URL, String?, ImmersiveArtworkMotionMode) async -> ImmersiveArtworkAsset?
 
     /// What the resolution belongs to: the track and the policy inputs. A change drops the clip
     /// at once, before the new lookup even starts.
@@ -65,39 +58,18 @@ final class CurrentTrackCanvas {
         /// lookup run without it is only a provisional miss in CanvasRepository, retried once
         /// asked again with the album (as the player screen's canvas key does).
         var hasAlbum: Bool
-        var thumbnailUrl: String?
-        var localUri: String?
         var allowed: Bool
         var spotifyFirst: Bool
-        var immersiveArtwork: Bool?
-        var motionMode: ImmersiveArtworkMotionMode
     }
 
     /// The key for what one turn of policy and track state asks about, as the tracker reads it.
-    static func key(
-        itemID: String? = nil,
-        song: Song?,
-        allowed: Bool,
-        spotifyFirst: Bool,
-        immersiveArtwork: Bool? = nil,
-        motionMode: ImmersiveArtworkMotionMode = .animated
-    ) -> Key {
-        Key(
-            itemID: itemID,
-            videoId: song?.videoId,
-            hasAlbum: song?.albumName?.isEmpty == false,
-            thumbnailUrl: immersiveArtwork == true ? song?.thumbnailUrl : nil,
-            localUri: immersiveArtwork == true ? song?.localUri : nil,
-            allowed: allowed,
-            spotifyFirst: spotifyFirst,
-            immersiveArtwork: immersiveArtwork,
-            motionMode: motionMode
-        )
+    static func key(itemID: String? = nil, song: Song?, allowed: Bool, spotifyFirst: Bool) -> Key {
+        Key(itemID: itemID, videoId: song?.videoId, hasAlbum: song?.albumName?.isEmpty == false,
+            allowed: allowed, spotifyFirst: spotifyFirst)
     }
 
     private var tracker: ChangeTracker?
     private var networkTask: Task<Void, Never>?
-    private var environmentTask: Task<Void, Never>?
     private var wanted: Key?
     private var loader: Task<Void, Never>?
 
@@ -108,12 +80,6 @@ final class CurrentTrackCanvas {
         session: URLSession = BitChordHTTP.session,
         videoSize: @escaping @Sendable (URL) async -> CGSize? = CurrentTrackCanvas.assetSize,
         tallSkip: @escaping @MainActor () -> String? = CurrentTrackCanvas.systemTallSkip,
-        still3x4Generator: @escaping @Sendable (Song, ImmersiveArtworkMotionMode) async -> ImmersiveArtworkAsset? = { song, motion in
-            await ImmersiveArtworkComposer.generate(for: song, motion: motion)
-        },
-        video3x4Generator: @escaping @Sendable (URL, String?, ImmersiveArtworkMotionMode) async -> ImmersiveArtworkAsset? = { clipURL, cover, motion in
-            await ImmersiveArtworkComposer.generateFromVideoClip(clipURL: clipURL, stillCoverIdentifier: cover, motion: motion)
-        },
         publish: @escaping @MainActor ([NowPlayingAnimatedArtwork]) -> Void
     ) {
         self.lookup = lookup
@@ -121,31 +87,14 @@ final class CurrentTrackCanvas {
         self.session = session
         self.videoSize = videoSize
         self.tallSkip = tallSkip
-        self.still3x4Generator = still3x4Generator
-        self.video3x4Generator = video3x4Generator
         self.publish = publish
     }
 
     convenience init(app: AppModel) {
         self.init(
             lookup: app.canvas,
-            cache: PlayerCanvasClips.cache,
-            still3x4Generator: { [weak app] song, motion in
-                var resolvedSong = song
-                if let remoteCover = await CurrentTrackCanvas.resolveRemoteCover(for: song, app: app) {
-                    resolvedSong.thumbnailUrl = remoteCover.absoluteString
-                }
-                return await ImmersiveArtworkComposer.generate(for: resolvedSong, motion: motion)
-            }
+            cache: PlayerCanvasClips.cache
         ) { [weak app] in app?.player.engine.nowPlayingAnimatedArtworks = $0 }
-    }
-
-    @MainActor
-    private static func resolveRemoteCover(for song: Song, app: AppModel?) async -> URL? {
-        guard let app, SmbConfig.isSmbId(song.videoId) || WebDavConfig.isWebDavId(song.videoId) else {
-            return nil
-        }
-        return await LiveDownloadsService(model: app).remoteArtwork(for: song)
     }
 
     /// Follows `player` from now on, resolving as the track or the policy changes — through the
@@ -158,9 +107,7 @@ final class CurrentTrackCanvas {
             Self.key(itemID: app?.player.engine.currentItem?.id,
                      song: app?.player.currentSong,
                      allowed: Self.allowed(for: app),
-                     spotifyFirst: app?.settings.prioritizeSpotifyCanvas ?? false,
-                     immersiveArtwork: app?.settings.immersiveLockScreenArtwork ?? true,
-                     motionMode: Self.motionMode(for: app))
+                     spotifyFirst: app?.settings.prioritizeSpotifyCanvas ?? false)
         }) { [weak self, weak app] key in
             guard let self, let app else { return }
             // Re-keyed here, in the same turn as the change, not in the task below: a resolve
@@ -180,28 +127,6 @@ final class CurrentTrackCanvas {
                 Task { [weak self] in await self?.apply(from: app) }
             }
         }
-        environmentTask?.cancel()
-        environmentTask = Task { [weak self, weak app] in
-            async let reduceMotionUpdates: Void = {
-                for await _ in NotificationCenter.default.notifications(named: UIAccessibility.reduceMotionStatusDidChangeNotification) {
-                    guard !Task.isCancelled else { return }
-                    await self?.apply(from: app)
-                }
-            }()
-            async let powerModeUpdates: Void = {
-                for await _ in NotificationCenter.default.notifications(named: .NSProcessInfoPowerStateDidChange) {
-                    guard !Task.isCancelled else { return }
-                    await self?.apply(from: app)
-                }
-            }()
-            _ = await (reduceMotionUpdates, powerModeUpdates)
-        }
-    }
-
-    @MainActor
-    private func apply(from app: AppModel?) async {
-        guard let app else { return }
-        await apply(from: app)
     }
 
     func stopFollowing() {
@@ -209,8 +134,6 @@ final class CurrentTrackCanvas {
         tracker = nil
         networkTask?.cancel()
         networkTask = nil
-        environmentTask?.cancel()
-        environmentTask = nil
     }
 
     // MARK: - Resolving
@@ -221,9 +144,7 @@ final class CurrentTrackCanvas {
         let song = app.player.currentSong
         let allowed = Self.allowed(for: app)
         await update(itemID: app.player.engine.currentItem?.id, song: song, allowed: allowed,
-                     spotifyFirst: app.settings.prioritizeSpotifyCanvas,
-                     immersiveArtwork: app.settings.immersiveLockScreenArtwork,
-                     motionMode: Self.motionMode(for: app))
+                     spotifyFirst: app.settings.prioritizeSpotifyCanvas)
     }
 
     /// Makes `key` the wanted one; on a change, drops the in-flight resolve and the last clip.
@@ -238,156 +159,58 @@ final class CurrentTrackCanvas {
     }
 
     /// What one turn of policy and track state resolves to. Test entry point.
-    func update(
-        itemID: String? = nil,
-        song: Song?,
-        allowed: Bool,
-        spotifyFirst: Bool,
-        immersiveArtwork: Bool? = nil,
-        motionMode: ImmersiveArtworkMotionMode = .animated
-    ) async {
-        let key = Self.key(
-            itemID: itemID,
-            song: song,
-            allowed: allowed,
-            spotifyFirst: spotifyFirst,
-            immersiveArtwork: immersiveArtwork,
-            motionMode: motionMode
-        )
+    func update(itemID: String? = nil, song: Song?, allowed: Bool, spotifyFirst: Bool) async {
+        let key = Self.key(itemID: itemID, song: song, allowed: allowed, spotifyFirst: spotifyFirst)
         rekey(key)
+        // Nothing without canvas: the switch off, Wi-Fi-only on a metered network, or a local
+        // file (the same rule the player screen's canvas follows). Nothing at all is reached,
+        // let alone downloaded.
         guard let song else { diagnostic.decision = "no song"; return }
-        // Below iOS 26 the system takes no animated artwork at all: resolving here would only spend
-        // downloads and encoding the dictionary has nowhere to put.
+        guard allowed else { diagnostic.decision = "skipped: canvas off or Wi-Fi-only on a metered network"; return }
+        guard song.localUri == nil else { diagnostic.decision = "skipped: a local file"; return }
+        // Nor below iOS 26, where the system takes no animated artwork at all: resolving here
+        // would only spend downloads the dictionary has nowhere to put.
         guard #available(iOS 26.0, *) else { diagnostic.decision = "skipped: iOS below 26"; return }
-
-        let canLookupCanvas = allowed && song.localUri == nil
-        let wantsGenerated3x4 = immersiveArtwork == true
-        if !canLookupCanvas && !wantsGenerated3x4 {
-            diagnostic.decision = allowed
-                ? "skipped: a local file"
-                : "skipped: canvas off or Wi-Fi-only on a metered network"
-            return
-        }
-
-        diagnostic.decision = canLookupCanvas ? "looking up a clip" : "generating 3x4 artwork"
+        diagnostic.decision = "looking up a clip"
         let tag = key
         let loader = Task { [weak self] in
             guard let self else { return }
-            await self.resolve(
-                song,
-                canLookupCanvas: canLookupCanvas,
-                spotifyFirst: spotifyFirst,
-                immersiveArtwork: immersiveArtwork,
-                motionMode: motionMode,
-                for: tag
-            )
+            await self.resolve(song, spotifyFirst: spotifyFirst, for: tag)
         }
         self.loader = loader
         await loader.value
     }
 
-    private func resolve(
-        _ song: Song,
-        canLookupCanvas: Bool,
-        spotifyFirst: Bool,
-        immersiveArtwork: Bool?,
-        motionMode: ImmersiveArtworkMotionMode,
-        for tag: Key
-    ) async {
-        var main: NowPlayingAnimatedArtwork?
-        var mainNote = "none"
+    private func resolve(_ song: Song, spotifyFirst: Bool, for tag: Key) async {
+        let canvas = await lookup.lookUpCanvas(for: song, spotifyFirst: spotifyFirst)
+        guard stillWanted(tag) else { return }
+        guard let canvas else { diagnostic.decision = "no clip for this track"; return }
+        let (main, mainNote) = await localClip(canvas, song: song, for: tag)
+        guard stillWanted(tag) else { return }
+        // The builder puts each clip under the key its own shape selects; a shape it can't
+        // place (a 9:16 Spotify Canvas) stays out there. The main clip goes out at once, not
+        // behind the tall one's download.
+        var published = main != nil
+        if let main { publish([main]) }
+        // Ready before the player is next opened, so the sheet rises with the clip's own frame.
+        await PlayerCanvasPosters.load(for: canvas)
+        guard stillWanted(tag) else { return }
+        // The 3:4 rendition beside it, for the iPhone's full-screen lock screen, under the same
+        // switch and Wi-Fi rule the gate above already applied.
         var tallNote = "no tall clip"
-        var published = false
-        var candidateVideoURL: URL?
-
-        if canLookupCanvas, let canvas = await lookup.lookUpCanvas(for: song, spotifyFirst: spotifyFirst) {
+        if let skip = tallSkip() {
+            tallNote = skip
+        } else if let tallUrl = canvas.tallUrl {
+            let (tall, note) = await localClip(CanvasArtwork(url: tallUrl), song: song, for: tag)
             guard stillWanted(tag) else { return }
-            let resolvedMain = await localClip(canvas, song: song, for: tag)
-            guard stillWanted(tag) else { return }
-            main = resolvedMain.0
-            mainNote = resolvedMain.1
-            if let main {
-                publish([main])
+            tallNote = note
+            if let tall {
+                publish([main, tall].compactMap { $0 })
                 published = true
-                if !canvas.isHLS {
-                    candidateVideoURL = main.fileURL
-                }
-            }
-            await PlayerCanvasPosters.load(for: canvas)
-            guard stillWanted(tag) else { return }
-
-            if immersiveArtwork == false {
-                tallNote = "disabled in settings"
-            } else if let skip = tallSkip() {
-                tallNote = skip
-            } else if let tallUrl = canvas.tallUrl {
-                let (tall, note) = await localClip(CanvasArtwork(url: tallUrl), song: song, for: tag)
-                guard stillWanted(tag) else { return }
-                tallNote = note
-                if let tall {
-                    publish([main, tall].compactMap { $0 })
-                    published = true
-                    diagnostic.decision = "clip \(mainNote) · 3x4: \(tallNote)"
-                        + (published ? " · handed to the engine" : ": skipped")
-                    return
-                }
-            }
-        } else {
-            guard stillWanted(tag) else { return }
-            if !canLookupCanvas {
-                mainNote = song.localUri != nil ? "local track" : "canvas disabled"
-            } else if immersiveArtwork != true {
-                diagnostic.decision = "no clip for this track"
-                return
             }
         }
-
-        if immersiveArtwork == true {
-            if let skip = tallSkip() {
-                tallNote = skip
-            } else {
-                var generated: ImmersiveArtworkAsset?
-                if let videoURL = candidateVideoURL {
-                    generated = await video3x4Generator(videoURL, song.thumbnailUrl, motionMode)
-                    guard stillWanted(tag) else { return }
-                    if generated != nil {
-                        tallNote = "adapted 720x960 (\(motionMode.rawValue))"
-                    }
-                }
-                if generated == nil {
-                    generated = await still3x4Generator(song, motionMode)
-                    guard stillWanted(tag) else { return }
-                    if generated != nil {
-                        tallNote = "generated 720x960 (\(motionMode.rawValue))"
-                    } else {
-                        tallNote = "no artwork"
-                    }
-                }
-                if let generated {
-                    let tall = NowPlayingAnimatedArtwork(
-                        fileURL: generated.fileURL,
-                        pixels: generated.pixels,
-                        artworkID: generated.artworkID,
-                        itemID: tag.itemID
-                    )
-                    publish([main, tall].compactMap { $0 })
-                    published = true
-                }
-            }
-        } else if immersiveArtwork == false, tallNote == "no tall clip" {
-            tallNote = "disabled in settings"
-        }
-
-        if canLookupCanvas && main != nil {
-            diagnostic.decision = "clip \(mainNote) · 3x4: \(tallNote)"
-                + (published ? " · handed to the engine" : ": skipped")
-        } else if published {
-            diagnostic.decision = "3x4: \(tallNote) · handed to the engine"
-        } else if mainNote == "none" {
-            diagnostic.decision = "no clip for this track"
-        } else {
-            diagnostic.decision = "3x4: \(tallNote) · \(mainNote)"
-        }
+        diagnostic.decision = "clip \(mainNote) · 3x4: \(tallNote)"
+            + (published ? " · handed to the engine" : ": skipped")
     }
 
     /// One clip as a local file with its real pixel size, or nil and the step that failed.
@@ -425,7 +248,7 @@ final class CurrentTrackCanvas {
     /// which also names the preview (the clip's first frame); the cover URL stands for the still
     /// a square clip falls back to. "frame0" retires ids whose preview was the still cover, so
     /// the system drops the square previews it holds under them.
-    nonisolated static func artworkID(for clipFile: URL, still cover: String?) -> String {
+    static func artworkID(for clipFile: URL, still cover: String?) -> String {
         let clip = clipFile.deletingPathExtension().lastPathComponent
         return "\(clip)/frame0/\(cover ?? "none")"
     }
@@ -452,23 +275,6 @@ final class CurrentTrackCanvas {
             animatedCanvas: app.settings.animatedCanvas,
             canvasOverCellular: app.settings.canvasOverCellular,
             network: app.network.status)
-    }
-
-    static func motionMode(
-        reduceAnimation: Bool,
-        systemReduceMotion: Bool,
-        lowPowerMode: Bool
-    ) -> ImmersiveArtworkMotionMode {
-        (reduceAnimation || systemReduceMotion || lowPowerMode) ? .reducedMotion : .animated
-    }
-
-    @MainActor
-    private static func motionMode(for app: AppModel?) -> ImmersiveArtworkMotionMode {
-        motionMode(
-            reduceAnimation: app?.settings.reduceAnimation ?? false,
-            systemReduceMotion: UIAccessibility.isReduceMotionEnabled,
-            lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled
-        )
     }
 
     /// The real pixel size of the video at `url`, from the asset's own track — width, height and
