@@ -160,7 +160,7 @@ struct LyricClockFeed: View {
     var body: some View {
         let position = LyricsOffset.adjustedPosition(positionMs: Int(player.position * 1_000), offsetMs: offsetMs)
         let playing = player.isPlaying
-        let rate = player.rate
+        let rate = player.speed
         Color.clear
             .onChange(of: trackKey, initial: true) {
                 connect()
