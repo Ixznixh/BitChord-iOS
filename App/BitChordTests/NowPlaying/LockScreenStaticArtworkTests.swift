@@ -87,14 +87,8 @@ final class LockScreenStaticArtworkTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
 
         // 1. Verify PlaybackSourceFactory uses 1200 px ArtworkSize.player URL for Lock Screen.
-        let stubApp = AppModel(
-            settings: AppSettings(defaults: UserDefaults(suiteName: "static-art-\(UUID().uuidString)")!),
-            likeState: LikeState(),
-            searchHistory: SearchHistory(),
-            network: NetworkMonitor(),
-            innerTube: InnerTube(),
-            audioCache: nil,
-            launch: AppLaunchOptions(integratesWithSystem: false, isUITest: true)
+        let stubApp = makeNowPlayingApp(
+            settings: AppSettings(defaults: UserDefaults(suiteName: "static-art-\(UUID().uuidString)")!)
         )
         let streamingSong = Song(
             videoId: "stream-96",
@@ -169,7 +163,7 @@ final class LockScreenStaticArtworkTests: XCTestCase {
             blockBufferOut: &blockBuffer
         )
         if let block = blockBuffer {
-            CMBlockBufferFillDataBytes(0, blockBuffer: block, offsetIntoDestination: 0, dataLength: frameCount * 2)
+            CMBlockBufferFillDataBytes(with: 0, blockBuffer: block, offsetIntoDestination: 0, dataLength: frameCount * 2)
             var sampleBuffer: CMSampleBuffer?
             CMAudioSampleBufferCreateReadyWithPacketDescriptions(
                 allocator: kCFAllocatorDefault,
