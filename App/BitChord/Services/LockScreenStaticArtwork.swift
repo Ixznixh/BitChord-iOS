@@ -100,7 +100,7 @@ enum LockScreenStaticArtwork {
         song: Song,
         remoteArtworkResolver: (@Sendable (Song) async -> URL?)? = nil
     ) async {
-        let primary = PlayerArtworkLoader.url(for: song) ?? song.artworkURL(at: ArtworkSize.lockScreen)
+        let primary = song.artworkURL(at: ArtworkSize.player) ?? song.artworkURL(at: ArtworkSize.lockScreen)
         let key = cacheKey(url: primary, itemID: song.id)
         if preparedCache.object(forKey: key as NSString) != nil { return }
 
