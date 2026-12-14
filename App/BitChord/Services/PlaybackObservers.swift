@@ -281,15 +281,25 @@ final class DiscordPresenceObserver: PlaybackEventObserver {
 final class ReplayObserver: PlaybackEventObserver {
     private let recorder: ReplayListeningRecorder
     private let enrichment: ReplayEnrichment
+    private let isEnabled: () -> Bool
 
-    init(recorder: ReplayListeningRecorder, enrichment: ReplayEnrichment) {
+    init(
+        recorder: ReplayListeningRecorder,
+        enrichment: ReplayEnrichment,
+        isEnabled: @escaping () -> Bool = { true }
+    ) {
         self.recorder = recorder
         self.enrichment = enrichment
+        self.isEnabled = isEnabled
     }
 
     /// One tick, with whatever the lookups have found about the track, and the artists it
     /// queued looked up in the background.
     private func sample(_ song: Song, durationMs: Int64) {
+        guard isEnabled() else {
+            recorder.onStopped()
+            return
+        }
         recorder.onSample(enrichment.enriched(song), durationMs: durationMs)
         enrichment.drainArtistsIfNeeded()
     }
@@ -387,6 +397,7 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     private var lastColors: WidgetPaletteColors?
     private var recentItems: [WidgetRecentItem] = []
     private(set) var lastWritten: NowPlayingSnapshot?
+    var onSnapshotUpdated: ((NowPlayingSnapshot) -> Void)?
     private var queueShapeTracker: ChangeTracker?
     private var backgroundObserver: NSObjectProtocol?
 
@@ -512,6 +523,7 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
         snapshot.save(to: defaults)
         let changedVisibly = lastWritten.map { !$0.sameFace(as: snapshot) } ?? true
         lastWritten = snapshot
+        onSnapshotUpdated?(snapshot)
         if changedVisibly { reload() }
     }
 
@@ -667,6 +679,7 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
             snapshot.save(to: self.defaults)
             self.lastColors = colors
             self.lastWritten = snapshot
+            self.onSnapshotUpdated?(snapshot)
             self.reload()
         }
     }

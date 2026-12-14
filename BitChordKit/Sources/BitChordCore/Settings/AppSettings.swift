@@ -115,6 +115,32 @@ public final class AppSettings {
         didSet { write(.smartFadeEnabled, smartFadeEnabled) }
     }
 
+    /// Whether Smart AutoMix requires harmonic key compatibility (or close fifths) before attempting
+    /// full phrase-matched DJ blends. True by default; turning off unlocks beat-matched blends across keys.
+    public var automixHarmonicMatching: Bool = true {
+        didSet { write(.automixHarmonicMatching, automixHarmonicMatching) }
+    }
+
+    /// Unified Off / Crossfade / Smart AutoMix selector derived from ``smartFadeEnabled`` and ``crossfadeSeconds``.
+    public var automixMode: AutoMixMode {
+        get {
+            if smartFadeEnabled { return .smart }
+            return crossfadeSeconds > 0 ? .crossfade : .off
+        }
+        set {
+            switch newValue {
+            case .off:
+                smartFadeEnabled = false
+                if crossfadeSeconds > 0 { crossfadeSeconds = 0 }
+            case .crossfade:
+                smartFadeEnabled = false
+                if crossfadeSeconds == 0 { crossfadeSeconds = 5 }
+            case .smart:
+                smartFadeEnabled = true
+            }
+        }
+    }
+
     /// CPU budget for Automix's beat and vocal analysis.
     public var automixPerformanceMode: AutomixPerformanceMode = .balanced {
         didSet { write(.automixPerformanceMode, automixPerformanceMode.rawValue) }
@@ -433,6 +459,16 @@ public final class AppSettings {
     /// Whether Replay may look up genres by artist name (the one part of Replay that isn't local).
     public var replayGenres: Bool = true {
         didSet { write(.replayGenres, replayGenres) }
+    }
+
+    /// Privacy control: whether playback listening history is recorded locally for Replay.
+    public var replayRecordingEnabled: Bool = true {
+        didSet { write(.replayRecordingEnabled, replayRecordingEnabled) }
+    }
+
+    /// Privacy control: whether local listening history, likes & skips shape BitChord Smart DJ mixes.
+    public var smartDjPersonalizationEnabled: Bool = true {
+        didSet { write(.smartDjPersonalizationEnabled, smartDjPersonalizationEnabled) }
     }
 
     /// Imported (Files) music ordering.
@@ -912,6 +948,7 @@ public final class AppSettings {
 
         crossfadeSeconds = readInt(.crossfadeSeconds, default: 0)
         smartFadeEnabled = readBool(.smartFadeEnabled, default: false)
+        automixHarmonicMatching = readBool(.automixHarmonicMatching, default: true)
         automixPerformanceMode = readEnum(.automixPerformanceMode, default: .balanced)
         skipSilence = readBool(.skipSilence, default: false)
         loudnessNormalization = readBool(.loudnessNormalization, default: true)
@@ -973,6 +1010,8 @@ public final class AppSettings {
         paxSenixApiKey = readCredential(.paxSenixApiKey)
 
         replayGenres = readBool(.replayGenres, default: true)
+        replayRecordingEnabled = readBool(.replayRecordingEnabled, default: true)
+        smartDjPersonalizationEnabled = readBool(.smartDjPersonalizationEnabled, default: true)
         localMusicSort = readEnum(.localMusicSort, default: .titleAsc)
         downloadedMusicSort = readEnum(.downloadedMusicSort, default: .titleAsc)
         localMusicViewType = readEnum(.localMusicViewType, default: .list)

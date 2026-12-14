@@ -25,6 +25,8 @@ final class LyricFrameClock {
     /// The lyric position (offset already applied), in ms.
     private(set) var positionMs: Int = 0
     private(set) var isPlaying = false
+    /// Active playback speed so frame-to-frame interpolation matches 0.5x–2x playback cleanly.
+    var playbackRate: Float = 1.0
 
     /// Called on every advance with the new position, before listeners draw.
     var onTick: ((Int) -> Void)?
@@ -32,6 +34,7 @@ final class LyricFrameClock {
     private var reconciler: LyricClockReconciler
     private var reportedMs = 0
     private var reportedAt: CFTimeInterval = 0
+    private var pendingSeek: (targetMs: Int, expiresAt: CFTimeInterval)?
     private var displayLink: CADisplayLink?
     private let listeners = NSHashTable<AnyObject>.weakObjects()
     /// Frames the clock must keep ticking for even while paused (the translation particles).
@@ -77,7 +80,20 @@ final class LyricFrameClock {
         self.isPlaying = isPlaying
         reportedMs = positionMs
         reportedAt = at
+        pendingSeek = nil
         comparedWithPlayer = false
+        publish()
+        updateLink()
+    }
+
+    /// Jumps immediately on a user tap-to-seek and ignores brief pre-seek engine echo reports.
+    func seek(to targetMs: Int, isPlaying: Bool) {
+        let at = now()
+        positionMs = reconciler.jump(to: targetMs, observedAtMs: Int((at * 1_000).rounded()), isPlaying: isPlaying)
+        reportedMs = targetMs
+        reportedAt = at
+        self.isPlaying = isPlaying
+        pendingSeek = (targetMs: targetMs, expiresAt: at + 0.35)
         publish()
         updateLink()
     }
@@ -85,12 +101,23 @@ final class LyricFrameClock {
     /// A position report from the player, already shifted by the lyrics offset.
     func report(positionMs reported: Int, isPlaying: Bool) {
         let at = now()
+        if let pending = pendingSeek {
+            if at < pending.expiresAt {
+                let delta = abs(reported - pending.targetMs)
+                if delta > 800 {
+                    // Ignore delayed pre-seek engine ticks until AVPlayer settles near the sought line.
+                    return
+                }
+            }
+            pendingSeek = nil
+        }
         let displayed = positionMs
         positionMs = reconciler.reconcile(
             displayedMs: displayed,
             reportedMs: reported,
             observedAtMs: Int((at * 1_000).rounded()),
-            isPlaying: isPlaying
+            isPlaying: isPlaying,
+            playbackRate: playbackRate
         )
         logComparison(displayed: displayed, reported: reported)
         reportedMs = reported
@@ -119,7 +146,8 @@ final class LyricFrameClock {
         lastFrameAt = at
         if resumed { resync() }
         if reconciler.isAdvancing {
-            let elapsed = Int(((now() - reportedAt) * 1_000).rounded())
+            let rateScale = Double(max(playbackRate, 0.25))
+            let elapsed = Int(((now() - reportedAt) * rateScale * 1_000).rounded())
             positionMs = max(positionMs, reportedMs + max(elapsed, 0))
         }
         publish()
@@ -162,6 +190,12 @@ final class LyricFrameClock {
         let wanted = isRunnable && (isPlaying || now() < animatingUntil)
         if wanted, displayLink == nil {
             let link = CADisplayLink(target: LyricDisplayLinkTarget(self), selector: #selector(LyricDisplayLinkTarget.step))
+            if #available(iOS 15.0, *) {
+                let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+                link.preferredFrameRateRange = lowPower
+                    ? CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+                    : CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+            }
             link.add(to: .main, forMode: .common)
             displayLink = link
         } else if !wanted, let link = displayLink {

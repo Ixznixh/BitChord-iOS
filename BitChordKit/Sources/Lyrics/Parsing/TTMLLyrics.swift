@@ -165,19 +165,33 @@ public enum TTMLLyrics {
     /// Glues syllables back into words. A word ends at the first whitespace after it —
     /// whether that whitespace is a text node between two spans or part of a span's own
     /// text — and its span runs from the first syllable's start to the last one's end.
+    /// When a word contains multiple timed spans, their individual timings are retained in
+    /// ``LyricWord/syllables`` for faithful melisma and cadence pacing.
     private static func mergeIntoWords(_ pieces: [Piece]) -> [LyricWord] {
         var words = [LyricWord]()
         var current = ""
         var start = 0
         var end = 0
+        var syllables = [LyricSyllable]()
         // Untimed text is punctuation hanging off a span, or a line that was never
         // word-timed at all. Either way it can't carry a word of its own.
         var timed = false
 
         func flush() {
             let text = current.kTrimmed
+            let collected = syllables
             current = ""
-            if !text.isEmpty && timed { words.append(LyricWord(startMs: start, endMs: end, text: text)) }
+            syllables = []
+            if !text.isEmpty && timed {
+                words.append(
+                    LyricWord(
+                        startMs: start,
+                        endMs: max(end, start),
+                        text: text,
+                        syllables: collected.count > 1 ? collected : []
+                    )
+                )
+            }
             timed = false
         }
 
@@ -190,6 +204,9 @@ public enum TTMLLyrics {
                     // Trailing punctuation belongs to the word it follows; anything before
                     // the first span has no timing to join.
                     current += text
+                    if !syllables.isEmpty {
+                        syllables[syllables.count - 1].text += text
+                    }
                 }
             case .timed(let text, let pieceStart, let pieceEnd):
                 // A span that is only whitespace is still the gap between two words.
@@ -199,9 +216,13 @@ public enum TTMLLyrics {
                 }
                 // Leading whitespace closes off whatever came before it.
                 if text.unicodeScalars.first?.kIsWhitespace == true { flush() }
+                let trimmed = text.kTrimmed
                 if current.isEmpty { start = pieceStart }
-                current += text.kTrimmed
+                current += trimmed
                 end = pieceEnd
+                if !trimmed.isEmpty {
+                    syllables.append(LyricSyllable(startMs: pieceStart, endMs: max(pieceEnd, pieceStart), text: trimmed))
+                }
                 timed = true
                 if text.unicodeScalars.last?.kIsWhitespace == true { flush() }
             }

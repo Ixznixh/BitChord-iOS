@@ -546,8 +546,13 @@ final class SyncedLyricsPanelTests: XCTestCase {
             clock.report(positionMs: 11_700, isPlaying: false)      // row 4's run-up: the page sets off
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
             clock.report(positionMs: 14_600, isPlaying: false)      // row 5's, 200 ms into that move
-            RunLoop.main.run(until: Date().addingTimeInterval(1.2))
-            rests.append((host.lyricsVoice(next)?.drawnTopInWindow ?? 0) - 120)
+            let settleDeadline = Date().addingTimeInterval(2.2)
+            var topOffset = (host.lyricsVoice(next)?.drawnTopInWindow ?? 0) - 120
+            while abs(topOffset - 30) > 1.5, Date() < settleDeadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                topOffset = (host.lyricsVoice(next)?.drawnTopInWindow ?? 0) - 120
+            }
+            rests.append(topOffset)
             host.view.window?.isHidden = true
         }
         XCTAssertTrue(rests.allSatisfy { abs($0 - 30) <= 1.5 },

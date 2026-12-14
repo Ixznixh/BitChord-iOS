@@ -15,14 +15,32 @@ import SwiftUI
 /// The app's own equaliser (`AppRoute.equalizer`, from Settings › Playback › Equalizer).
 struct EqualizerScreen: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(AppModel.self) private var app
     @Environment(PlayerController.self) private var player
     @State private var pickingPreset = false
+    @State private var savingPreset = false
+    @State private var newPresetName = ""
+    @State private var customStore = CustomEqualizerPresetStore()
 
     var body: some View {
         @Bindable var settings = settings
         let enabled = settings.equalizerEnabled
+        let dspSettings = AudioDSPSettings.from(settings)
+        let preampFormatted = EqualizerMath.formatGain(dspSettings.equalizer.curve.preampDb)
         List {
-            SettingsGroup(footer: L10n.equalizerFooter, topSpacing: 8) {
+            SettingsGroup(
+                header: L10n.audioStudioSignal,
+                footer: L10n.audioStudioPreamp(preampFormatted),
+                topSpacing: 8
+            ) {
+                SettingsRow(
+                    symbol: "waveform.path.ecg",
+                    title: AudioStudioSignalSummary.line(player: player, accountName: app.accounts.activeProfile?.name),
+                    subtitle: player.signalPath == .spatialPassthrough ? L10n.spatialAudioAtmosSubtitle : nil
+                )
+            }
+
+            SettingsGroup(footer: L10n.equalizerFooter, topSpacing: 14) {
                 SettingsToggleRow(symbol: "slider.horizontal.3", title: L10n.equalizer, isOn: Binding(
                     get: { settings.equalizerEnabled },
                     set: { on in
@@ -73,11 +91,52 @@ struct EqualizerScreen: View {
             .allowsHitTesting(enabled)
             .opacity(enabled ? 1 : 0.38)
             .animation(.easeInOut(duration: 0.22), value: enabled)
+
+            SettingsGroup(header: L10n.audioStudioDynamics) {
+                SettingsToggleRow(
+                    symbol: "speaker.wave.2.fill",
+                    title: L10n.loudnessNormalization,
+                    subtitle: L10n.loudnessNormalizationSubtitle,
+                    isOn: $settings.loudnessNormalization
+                )
+                SettingsToggleRow(
+                    symbol: "dot.radiowaves.left.and.right",
+                    title: L10n.spatialAudio,
+                    subtitle: player.signalPath == .spatialPassthrough ? L10n.spatialAudioAtmosSubtitle : L10n.spatialAudioSubtitle,
+                    isOn: $settings.spatialAudio
+                )
+                SettingsCenteredActionRow(label: L10n.audioStudioResetAll) {
+                    Haptics.shared.play(.select)
+                    resetAllStudioSettings()
+                }
+                .accessibilityIdentifier("equalizer.resetAll")
+            }
         }
         .settingsGroupList()
         .navigationTitle(L10n.equalizer)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $pickingPreset) { presetSheet }
+        .alert(L10n.audioStudioSavePreset, isPresented: $savingPreset) {
+            TextField(L10n.audioStudioPresetName, text: $newPresetName)
+            Button(L10n.save) {
+                customStore.save(name: newPresetName, bandsDb: settings.equalizerBands)
+                newPresetName = ""
+            }
+            Button(L10n.cancel, role: .cancel) {
+                newPresetName = ""
+            }
+        }
+    }
+
+    private func resetAllStudioSettings() {
+        settings.equalizerMode = .dynamic
+        settings.equalizerToneX = 0
+        settings.equalizerToneY = 0
+        settings.equalizerFocused = false
+        settings.equalizerBalance = 0
+        settings.equalizerBands = EqualizerPreset.flat.bandsDb
+        settings.spatialAudio = false
+        settings.loudnessNormalization = true
     }
 
     // MARK: Dynamic
@@ -110,17 +169,60 @@ struct EqualizerScreen: View {
         @Bindable var settings = settings
         SettingsGroup {
             SettingsRow(symbol: "waveform", title: L10n.equalizerPreset,
-                        value: EqualizerMath.preset(of: settings.equalizerBands).settingsLabel) {
+                        value: activePresetName) {
                 pickingPreset = true
             }
         }
         SettingsGroup(header: L10n.equalizerBands, footer: L10n.equalizerBandsFooter) {
             BandSliders(bands: $settings.equalizerBands)
+            SettingsCenteredActionRow(label: L10n.audioStudioSavePreset) {
+                Haptics.shared.play(.tap)
+                savingPreset = true
+            }
             SettingsCenteredActionRow(label: L10n.equalizerReset) {
                 Haptics.shared.play(.select)
                 settings.equalizerBands = EqualizerPreset.flat.bandsDb
             }
         }
+        SettingsGroup(header: L10n.audioStudioHeadphoneProfiles) {
+            ForEach(HeadphoneTuning.allCases) { tuning in
+                EqualizerChoiceRow(
+                    label: tuning.label,
+                    selected: tuning.matches(settings.equalizerBands)
+                ) {
+                    settings.equalizerBands = tuning.bandsDb
+                }
+            }
+        }
+        if !customStore.presets.isEmpty {
+            SettingsGroup(header: L10n.audioStudioCustomPresets) {
+                ForEach(customStore.presets) { custom in
+                    EqualizerChoiceRow(
+                        label: custom.name,
+                        selected: custom.matches(settings.equalizerBands)
+                    ) {
+                        settings.equalizerBands = custom.bandsDb
+                    }
+                    .swipeActions(edge: .trailing) {
+                        Button(role: .destructive) {
+                            customStore.delete(id: custom.id)
+                        } label: {
+                            Label(L10n.delete, systemImage: "trash")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var activePresetName: String {
+        if let custom = customStore.matchingPreset(for: settings.equalizerBands) {
+            return custom.name
+        }
+        if let headphone = HeadphoneTuning.allCases.first(where: { $0.matches(settings.equalizerBands) }) {
+            return headphone.label
+        }
+        return EqualizerMath.preset(of: settings.equalizerBands).settingsLabel
     }
 
     private var presetSheet: some View {

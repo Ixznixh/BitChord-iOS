@@ -502,6 +502,19 @@ private struct ReplayStoryCard: View {
             .padding(.vertical, 9)
             .accessibilityElement(children: .combine)
         }
+        if summary.longestStreakDays >= 2 {
+            HStack(spacing: 6) {
+                Image(systemName: "flame.fill")
+                    .foregroundStyle(.orange)
+                Text("\(L10n.replayLongestStreak): \(L10n.replayDaysShort(summary.longestStreakDays))")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Capsule().fill(.white.opacity(0.14)))
+            .padding(.top, 10)
+        }
         Spacer(minLength: 8)
         Text(L10n.tapShareForPicture)
             .font(.body)

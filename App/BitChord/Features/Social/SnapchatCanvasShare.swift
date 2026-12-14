@@ -1634,6 +1634,7 @@ struct SnapchatShareSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model: SnapchatShareModel?
     @State private var showingActivitySheet = false
+    @State private var instagramMessage: String?
 
     var body: some View {
         ArtworkPaletteReader(artwork: song.thumbnailUrl, artPixels: ArtworkSize.player) { palette in
@@ -1708,19 +1709,30 @@ struct SnapchatShareSheet: View {
                             }
                             .accessibilityIdentifier("snapchatShare.systemShare")
                         }
+
+                        ShareActionButton(
+                            title: L10n.shareInstagramStories,
+                            symbol: "camera.aperture",
+                            accent: false,
+                            enabled: model.canShare
+                        ) {
+                            Haptics.shared.play(.tap)
+                            Task { await shareArtifactToInstagram(model.artifact) }
+                        }
+                        .accessibilityIdentifier("snapchatShare.instagram")
                     }
                 }
             }
             .padding(.horizontal, 20)
             .padding(.top, 24)
             .padding(.bottom, 20)
-            .presentationBackground { TintedSheetBackground(artwork: song.thumbnailUrl, palette: palette) }
-            .presentationDragIndicator(.visible)
             .tint(palette.accentColor)
             .fittedSheet()
+            .liquidGlassSheet()
             .sheet(isPresented: $showingActivitySheet) {
                 if let url = model?.artifact?.fileURL {
-                    SnapchatActivityShareView(activityItems: [url])
+                    let shareItems: [Any] = [url, ShareDeepLink.url(for: song)?.absoluteString].compactMap { $0 }
+                    SnapchatActivityShareView(activityItems: shareItems)
                         .presentationDetents([.medium, .large])
                 }
             }
@@ -1792,6 +1804,13 @@ struct SnapchatShareSheet: View {
                     }
                 }
 
+                if let instagramMessage {
+                    Text(instagramMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+
                 if let error = model.nativeShareError {
                     Text(errorMessage(for: error))
                         .font(.caption.weight(.medium))
@@ -1828,6 +1847,26 @@ struct SnapchatShareSheet: View {
             return L10n.snapchatCreativeKitNote
         case .notInstalled:
             return L10n.snapchatNotInstalled
+        }
+    }
+
+    private func shareArtifactToInstagram(_ artifact: SnapchatShareArtifact?) async {
+        guard let artifact, let data = try? Data(contentsOf: artifact.fileURL), !data.isEmpty else { return }
+        instagramMessage = nil
+        let media: InstagramStoriesPayloadMedia = artifact.isAnimatedCanvas ? .video(data) : .image(data)
+        let result = await InstagramStoriesSharer.share(
+            media: media,
+            contentURL: ShareDeepLink.url(for: song)
+        )
+        switch result {
+        case .openedInstagramStories:
+            instagramMessage = nil
+        case .failed(.instagramNotInstalled):
+            instagramMessage = L10n.instagramNotInstalled
+        case .failed(.missingAppID):
+            instagramMessage = L10n.instagramAppIdNote
+        case .failed(let error):
+            instagramMessage = error.localizedDescription
         }
     }
 

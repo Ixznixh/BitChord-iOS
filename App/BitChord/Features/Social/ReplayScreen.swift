@@ -55,6 +55,7 @@ struct ReplayPage: View {
     @State private var model: ReplayPageModel
     @State private var story: ReplayStoryLaunch?
     @State private var share: ReplayShareRequest?
+    @State private var confirmingReset = false
 
     init(source: ReplayDataSource, landingPage: ReplayStoryPage = .intro, genresAvailable: Bool = false, period: ReplayPeriod? = nil) {
         self.landingPage = landingPage
@@ -84,6 +85,41 @@ struct ReplayPage: View {
         .navigationTitle(L10n.replay)
         .navigationBarTitleDisplayMode(.large)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button {
+                        Haptics.shared.play(.select)
+                        app.settings.replayRecordingEnabled.toggle()
+                    } label: {
+                        Label(
+                            app.settings.replayRecordingEnabled ? L10n.replayPauseHistory : L10n.replayResumeHistory,
+                            systemImage: app.settings.replayRecordingEnabled ? "pause.circle" : "play.circle"
+                        )
+                    }
+                    Divider()
+                    Button(role: .destructive) {
+                        Haptics.shared.play(.tap)
+                        confirmingReset = true
+                    } label: {
+                        Label(L10n.replayResetHistory, systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "hand.raised.circle")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(ink.opacity(0.85))
+                }
+                .accessibilityIdentifier("replay.privacyMenu")
+            }
+        }
+        .alert(L10n.replayResetConfirmTitle, isPresented: $confirmingReset) {
+            Button(L10n.cancel, role: .cancel) {}
+            Button(L10n.replayResetHistory, role: .destructive) {
+                Task { await model.clearHistory() }
+            }
+        } message: {
+            Text(L10n.replayResetConfirmMessage)
+        }
         .task {
             await model.load()
             #if DEBUG
@@ -147,6 +183,22 @@ struct ReplayPage: View {
 
     @ViewBuilder
     private var content: some View {
+        if !app.settings.replayRecordingEnabled {
+            HStack(spacing: 8) {
+                Image(systemName: "pause.circle.fill")
+                    .font(.subheadline)
+                Text(L10n.replayListeningPaused)
+                    .font(.subheadline.weight(.medium))
+            }
+            .foregroundStyle(ink.opacity(0.85))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ink.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, ReplayMetrics.gutter)
+            .padding(.bottom, 12)
+            .accessibilityIdentifier("replay.pausedBanner")
+        }
         if model.loading && model.summary == nil {
             ProgressView()
                 .tint(ink.opacity(0.6))
@@ -206,6 +258,9 @@ struct ReplayPage: View {
                 .padding(.horizontal, ReplayMetrics.gutter)
         }
 
+        ReplayAnalyticsSection(summary: summary, ink: ink) { song in
+            player.playSong(song, source: QueueSource(title: L10n.replay, type: .replay))
+        }
         ReplayHabits(summary: summary, ink: ink)
         ReplayActionRow(symbol: "square.and.arrow.up", title: L10n.shareMyReplay, ink: ink) {
             share = ReplayShareRequest(page: nil)
@@ -292,26 +347,29 @@ struct ReplayPeriodPicker: View {
     let onSelect: (ReplayPeriod) -> Void
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(ReplayPeriod.allCases, id: \.self) { period in
-                let active = period == selected
-                Button {
-                    onSelect(period)
-                } label: {
-                    Text(ReplayText.chip(period))
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(active ? (dark ? Color.black : Color.white) : ink.opacity(0.75))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(active ? ink.opacity(0.92) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                ForEach(ReplayPeriod.allCases, id: \.self) { period in
+                    let active = period == selected
+                    Button {
+                        Haptics.shared.play(.select)
+                        onSelect(period)
+                    } label: {
+                        Text(ReplayText.chip(period))
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(active ? (dark ? Color.black : Color.white) : ink.opacity(0.75))
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 8)
+                            .background(active ? ink.opacity(0.92) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(active ? [.isSelected] : [])
+                    .accessibilityIdentifier("replay.period.\(period.rawValue)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(active ? [.isSelected] : [])
-                .accessibilityIdentifier("replay.period.\(period.rawValue)")
             }
+            .padding(3)
+            .background(ink.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .padding(3)
-        .background(ink.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .animation(.easeInOut(duration: 0.16), value: selected)
     }
 }
@@ -466,7 +524,7 @@ private struct ReplayEmptyState: View {
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(ink)
                 .padding(.top, 16)
-            Text(period == .thisWeek ? L10n.notEnoughThisWeek : (period == .thisMonth ? L10n.notEnoughThisMonth : L10n.replayEmptyDescription))
+            Text(period == .today ? L10n.replayNotEnoughToday : (period == .thisWeek ? L10n.notEnoughThisWeek : (period == .thisMonth ? L10n.notEnoughThisMonth : L10n.replayEmptyDescription)))
                 .font(.subheadline)
                 .foregroundStyle(ink.opacity(0.6))
                 .padding(.top, 8)

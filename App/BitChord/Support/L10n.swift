@@ -2158,4 +2158,126 @@ enum L10n {
     static var snapchatNotInstalled: String { tr("snapchat_not_installed") }
     /// Share Sheet
     static var openShareSheet: String { tr("open_share_sheet") }
+    /// Transition mode
+    static var automixTransitionMode: String { tr("automix_transition_mode") }
+    /// Crossfade
+    static var automixModeCrossfade: String { tr("automix_mode_crossfade") }
+    /// Smart AutoMix
+    static var automixModeSmart: String { tr("automix_mode_smart") }
+    /// Harmonic matching
+    static var automixHarmonicMatching: String { tr("automix_harmonic_matching") }
+    /// Require compatible musical keys for beat-matched DJ blends
+    static var automixHarmonicMatchingSubtitle: String { tr("automix_harmonic_matching_subtitle") }
+    /// Instagram Stories
+    static var shareInstagramStories: String { tr("share_instagram_stories") }
+    /// Instagram is not installed on this iPhone. Use Share Sheet to share elsewhere.
+    static var instagramNotInstalled: String { tr("instagram_not_installed") }
+    /// Direct Instagram Stories launch requires a configured Meta FacebookAppID. Use Share Sheet or Save below.
+    static var instagramAppIdNote: String { tr("instagram_app_id_note") }
+    /// Artwork
+    static var lyricsThemeArtwork: String { tr("lyrics_theme_artwork") }
+    /// Midnight
+    static var lyricsThemeMidnight: String { tr("lyrics_theme_midnight") }
+    /// Ivory
+    static var lyricsThemeIvory: String { tr("lyrics_theme_ivory") }
+    /// Vibrant
+    static var lyricsThemeVibrant: String { tr("lyrics_theme_vibrant") }
+    /// Active signal
+    static var audioStudioSignal: String { tr("audio_studio_signal") }
+    /// No stream playing
+    static var audioStudioIdle: String { tr("audio_studio_idle") }
+    /// Auto headroom preamp: %@ dB
+    static func audioStudioPreamp(_ db: String) -> String { String(format: tr("audio_studio_preamp"), locale: LanguageBundle.locale, db) }
+    /// Headphone profiles
+    static var audioStudioHeadphoneProfiles: String { tr("audio_studio_headphone_profiles") }
+    /// Custom presets
+    static var audioStudioCustomPresets: String { tr("audio_studio_custom_presets") }
+    /// Save custom preset
+    static var audioStudioSavePreset: String { tr("audio_studio_save_preset") }
+    /// Preset name
+    static var audioStudioPresetName: String { tr("audio_studio_preset_name") }
+    /// Dynamics & space
+    static var audioStudioDynamics: String { tr("audio_studio_dynamics") }
+    /// Reset all studio settings
+    static var audioStudioResetAll: String { tr("audio_studio_reset_all") }
+    /// In-Ear / AirPods
+    static var headphoneInEar: String { tr("headphone_in_ear") }
+    /// Closed Over-Ear
+    static var headphoneOverEarClosed: String { tr("headphone_over_ear_closed") }
+    /// Open-Back Reference
+    static var headphoneOpenBack: String { tr("headphone_open_back") }
+    /// Studio Over-Ear
+    static var headphoneStudioOverEar: String { tr("headphone_studio_over_ear") }
+    /// Vocal Monitor
+    static var headphoneVocalStudio: String { tr("headphone_vocal_studio") }
+    /// Today
+    static var replayToday: String { tr("replay_today") }
+    /// Current streak
+    static var replayCurrentStreak: String { tr("replay_current_streak") }
+    /// Best streak
+    static var replayLongestStreak: String { tr("replay_longest_streak") }
+    /// Daily average
+    static var replayDailyAverage: String { tr("replay_daily_average") }
+    /// Active days
+    static var replayActiveDays: String { tr("replay_active_days") }
+    /// %d d
+    static func replayDaysShort(_ count: Int) -> String { String(format: tr("replay_days_count"), locale: LanguageBundle.locale, count) }
+    /// Daily listening
+    static var replayActivityTitle: String { tr("replay_activity_title") }
+    /// Listening rhythm
+    static var replayHourlyRhythm: String { tr("replay_hourly_rhythm") }
+    /// Most replayed
+    static var replayMostReplayed: String { tr("replay_most_replayed") }
+    /// Listening history paused
+    static var replayListeningPaused: String { tr("replay_listening_paused") }
+    /// Pause listening history
+    static var replayPauseHistory: String { tr("replay_pause_history") }
+    /// Resume listening history
+    static var replayResumeHistory: String { tr("replay_resume_history") }
+    /// Reset Replay history
+    static var replayResetHistory: String { tr("replay_reset_history") }
+    /// Reset Replay history?
+    static var replayResetConfirmTitle: String { tr("replay_reset_confirm_title") }
+    /// This clears all locally stored Replay listening totals and charts on this device.
+    static var replayResetConfirmMessage: String { tr("replay_reset_confirm_message") }
+    /// Listen to a few minutes of music today to start building Today's Replay.
+    static var replayNotEnoughToday: String { tr("replay_not_enough_today") }
+    /// Smart DJ
+    static var smartDjTitle: String { tr("smart_dj_title") }
+    /// Local mix tailored from your history, mood & skips
+    static var smartDjSubtitlePersonalized: String { tr("smart_dj_subtitle_personalized") }
+    /// Mood mix built privately on-device
+    static var smartDjSubtitleGeneric: String { tr("smart_dj_subtitle_generic") }
+    /// Play Mix
+    static var smartDjPlayMix: String { tr("smart_dj_play_mix") }
+    /// Building Mix…
+    static var smartDjBuildingMix: String { tr("smart_dj_building_mix") }
+    /// For Right Now
+    static var smartDjMoodAuto: String { tr("smart_dj_mood_auto") }
+    /// Deep Focus
+    static var smartDjMoodFocus: String { tr("smart_dj_mood_focus") }
+    /// Workout
+    static var smartDjMoodWorkout: String { tr("smart_dj_mood_workout") }
+    /// Chill
+    static var smartDjMoodChill: String { tr("smart_dj_mood_chill") }
+    /// Discover
+    static var smartDjMoodDiscover: String { tr("smart_dj_mood_discover") }
+    /// Morning Warmup
+    static var smartDjSlotMorning: String { tr("smart_dj_slot_morning") }
+    /// Afternoon Flow
+    static var smartDjSlotAfternoon: String { tr("smart_dj_slot_afternoon") }
+    /// Evening Unwind
+    static var smartDjSlotEvening: String { tr("smart_dj_slot_evening") }
+    /// Late Night Mix
+    static var smartDjSlotLateNight: String { tr("smart_dj_slot_late_night") }
+    /// Personalized DJ
+    static var smartDjPersonalizationToggle: String { tr("smart_dj_personalization_toggle") }
+    /// Reset DJ memory
+    static var smartDjResetMemory: String { tr("smart_dj_reset_memory") }
+    /// Couldn't build a mix right now — play any song first or connect online.
+    static var smartDjEmptyNotice: String { tr("smart_dj_empty_notice") }
+    /// Started %@ · %d tracks
+    static func smartDjStarted(_ name: String, count: Int) -> String {
+        String(format: tr("smart_dj_started"), locale: LanguageBundle.locale, name, count)
+    }
 }

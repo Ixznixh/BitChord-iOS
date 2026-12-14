@@ -17,6 +17,7 @@ extension AppSettings {
         // Playback
         case crossfadeSeconds = "crossfade_seconds"
         case smartFadeEnabled = "smart_fade_enabled"
+        case automixHarmonicMatching = "automix_harmonic_matching"
         case automixPerformanceMode = "automix_performance_mode"
         case skipSilence = "skip_silence"
         case loudnessNormalization = "loudness_normalization"
@@ -80,6 +81,8 @@ extension AppSettings {
 
         // Library
         case replayGenres = "replay_genres"
+        case replayRecordingEnabled = "replay_recording_enabled"
+        case smartDjPersonalizationEnabled = "smart_dj_personalization_enabled"
         case localMusicSort = "local_music_sort"
         case downloadedMusicSort = "downloaded_music_sort"
         case librarySort = "library_sort"

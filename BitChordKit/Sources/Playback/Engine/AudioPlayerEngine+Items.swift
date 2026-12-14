@@ -48,7 +48,8 @@ extension AudioPlayerEngine {
                 guard generation == self.loadGeneration, deck === self.active else { return }
                 let opened = TrackLog.ms(since: opening)
                 var at = start
-                if self.skipSilence, start <= 0.05, let lead = await self.leadingSkipTarget(for: item.id) {
+                let leadTimeout: TimeInterval = item.fileURL != nil ? 0.9 : 0.4
+                if self.skipSilence, start <= 0.05, let lead = await self.leadingSkipTarget(for: item.id, timeout: leadTimeout) {
                     at = lead
                 }
                 PlaybackLog.debug("\(item.id) opened in \(opened)ms (source and tracks); starting at \(at)s", about: item.trackID)

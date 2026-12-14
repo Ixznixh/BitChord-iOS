@@ -36,6 +36,74 @@ public struct ReplayRankedSong: Hashable, Sendable {
     }
 }
 
+/// Listening total for a single calendar date (`"YYYY-MM-DD"`).
+public struct ReplayDayTotal: Codable, Hashable, Sendable, Identifiable {
+    public var date: String
+    public var ms: Int64
+    public var id: String { date }
+
+    public init(date: String, ms: Int64) {
+        self.date = date
+        self.ms = ms
+    }
+}
+
+/// Computes consecutive listening day streaks accurately across calendar months and years.
+public enum ReplayStreakCalculator {
+    public static func streaks(
+        activeDayKeys: Set<String>,
+        today: Date = Date(),
+        calendar: Calendar = .current
+    ) -> (current: Int, longest: Int) {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+
+        let parsedDates: Set<Date> = Set(activeDayKeys.compactMap { key in
+            let parts = key.split(separator: "-")
+            guard parts.count == 3,
+                  let year = Int(parts[0]),
+                  let month = Int(parts[1]),
+                  let day = Int(parts[2]),
+                  let date = gregorian.date(from: DateComponents(year: year, month: month, day: day))
+            else { return nil }
+            return gregorian.startOfDay(for: date)
+        })
+        guard !parsedDates.isEmpty else { return (0, 0) }
+
+        let sorted = parsedDates.sorted()
+        var longest = 1
+        var run = 1
+        for idx in 1..<sorted.count {
+            if let expectedNext = gregorian.date(byAdding: .day, value: 1, to: sorted[idx - 1]),
+               gregorian.isDate(expectedNext, inSameDayAs: sorted[idx]) {
+                run += 1
+                longest = max(longest, run)
+            } else {
+                run = 1
+            }
+        }
+
+        let todayStart = gregorian.startOfDay(for: today)
+        let anchor: Date?
+        if parsedDates.contains(todayStart) {
+            anchor = todayStart
+        } else if let yesterday = gregorian.date(byAdding: .day, value: -1, to: todayStart),
+                  parsedDates.contains(yesterday) {
+            anchor = yesterday
+        } else {
+            anchor = nil
+        }
+
+        var current = 0
+        var cursor = anchor
+        while let day = cursor, parsedDates.contains(day) {
+            current += 1
+            cursor = gregorian.date(byAdding: .day, value: -1, to: day)
+        }
+        return (current, max(longest, current))
+    }
+}
+
 /// Everything the Replay page and the stories draw, worked out once.
 ///
 /// Deliberately a plain value with the charts already sorted: the stories flip between eight views
@@ -58,6 +126,12 @@ public struct ReplaySummary: Hashable, Sendable {
     public var distinctAlbums: Int
     /// The earliest month with anything in it, `YYYY-MM`.
     public var since: String?
+    public var currentStreakDays: Int
+    public var longestStreakDays: Int
+    public var activeDaysCount: Int
+    public var dailyAverageMs: Int64
+    public var dailyTotals: [ReplayDayTotal]
+    public var mostReplayed: ReplayRankedSong?
 
     public init(
         period: ReplayPeriod, label: String, totalMs: Int64 = 0, totalPlays: Int = 0,
@@ -65,7 +139,13 @@ public struct ReplaySummary: Hashable, Sendable {
         genres: [ReplayRankedEntry] = [], hourOfDay: [Int64] = Array(repeating: 0, count: 24),
         busiestDay: String? = nil, busiestDayMs: Int64 = 0,
         distinctSongs: Int = 0, distinctArtists: Int = 0, distinctAlbums: Int = 0,
-        since: String? = nil
+        since: String? = nil,
+        currentStreakDays: Int = 0,
+        longestStreakDays: Int = 0,
+        activeDaysCount: Int = 0,
+        dailyAverageMs: Int64 = 0,
+        dailyTotals: [ReplayDayTotal] = [],
+        mostReplayed: ReplayRankedSong? = nil
     ) {
         self.period = period
         self.label = label
@@ -82,6 +162,12 @@ public struct ReplaySummary: Hashable, Sendable {
         self.distinctArtists = distinctArtists
         self.distinctAlbums = distinctAlbums
         self.since = since
+        self.currentStreakDays = currentStreakDays
+        self.longestStreakDays = longestStreakDays
+        self.activeDaysCount = activeDaysCount
+        self.dailyAverageMs = dailyAverageMs
+        self.dailyTotals = dailyTotals
+        self.mostReplayed = mostReplayed
     }
 
     public var minutes: Int64 { totalMs / 60_000 }
@@ -133,8 +219,71 @@ struct ReplayBucketMerger {
     var hours: [Int64] = Array(repeating: 0, count: 24)
     var days: [String: Int64] = [:]
     var earliest: String?
+    var fallbackDayMs: Int64 = 0
+    var usedLegacyDayFallback = false
 
     mutating func add(_ bucket: ReplayStoredBucket, allowedDays: Set<Int>? = nil) {
+        if let allowedDays {
+            let matchingDayMs = bucket.days.reduce(into: Int64(0)) { sum, pair in
+                if allowedDays.contains(pair.key), pair.value > 0 { sum += pair.value }
+            }
+            let dailyMap = bucket.dayTracks ?? [:]
+            let dailyEntries = allowedDays.flatMap { dailyMap[$0] ?? [] }
+            guard !dailyEntries.isEmpty || matchingDayMs > 0 else { return }
+
+            for (day, ms) in bucket.days where allowedDays.contains(day) && ms > 0 {
+                let date = String(format: "%@-%02d", bucket.month, day)
+                days[date, default: 0] += ms
+            }
+            for hour in 0..<24 {
+                hours[hour] += hour < bucket.hours.count ? bucket.hours[hour] : 0
+            }
+            if earliest == nil || bucket.month < earliest! {
+                earliest = bucket.month
+            }
+
+            if !dailyEntries.isEmpty {
+                for entry in dailyEntries {
+                    if var existing = tracks[entry.id] {
+                        existing.absorb(entry)
+                        tracks[entry.id] = existing
+                    } else {
+                        tracks[entry.id] = entry
+                    }
+                    if let lead = replayLeadArtist(of: entry.artist) {
+                        let key = lead.lowercased()
+                        let nameEntry = ReplayNameEntry(
+                            name: lead, art: entry.art, id: entry.artistId, ms: entry.ms, plays: entry.plays
+                        )
+                        if var existing = artists[key] {
+                            existing.absorb(nameEntry)
+                            artists[key] = existing
+                        } else {
+                            artists[key] = nameEntry
+                        }
+                    }
+                    let albumName = entry.album?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    if !albumName.isEmpty {
+                        let key = replayAlbumKey(name: albumName, artist: entry.artist)
+                        let albumEntry = ReplayNameEntry(
+                            name: albumName, sub: entry.artist, art: entry.art, id: entry.albumId, ms: entry.ms, plays: entry.plays
+                        )
+                        if var existing = albums[key] {
+                            existing.absorb(albumEntry)
+                            albums[key] = existing
+                        } else {
+                            albums[key] = albumEntry
+                        }
+                    }
+                }
+                return
+            }
+
+            // Legacy pre-Build-17 monthly bucket without dayTracks: preserve day totals faithfully.
+            usedLegacyDayFallback = true
+            fallbackDayMs += matchingDayMs
+        }
+
         for entry in bucket.tracks {
             if var existing = tracks[entry.id] {
                 existing.absorb(entry)
@@ -166,19 +315,26 @@ struct ReplayBucketMerger {
                 albums[key] = entry
             }
         }
-        for hour in 0..<24 {
-            hours[hour] += hour < bucket.hours.count ? bucket.hours[hour] : 0
-        }
-        for (day, ms) in bucket.days where allowedDays?.contains(day) ?? true {
-            let date = String(format: "%@-%02d", bucket.month, day)
-            days[date, default: 0] += ms
-        }
-        if earliest == nil || bucket.month < earliest! {
-            earliest = bucket.month
+        if allowedDays == nil {
+            for hour in 0..<24 {
+                hours[hour] += hour < bucket.hours.count ? bucket.hours[hour] : 0
+            }
+            for (day, ms) in bucket.days {
+                let date = String(format: "%@-%02d", bucket.month, day)
+                days[date, default: 0] += ms
+            }
+            if earliest == nil || bucket.month < earliest! {
+                earliest = bucket.month
+            }
         }
     }
 
-    func toSummary(period: ReplayPeriod, label: String, facts: (any ReplayArtistFactsReading)?) -> ReplaySummary {
+    func toSummary(
+        period: ReplayPeriod,
+        label: String,
+        facts: (any ReplayArtistFactsReading)?,
+        streaks: (current: Int, longest: Int) = (0, 0)
+    ) -> ReplaySummary {
         let rankedSongs = tracks.values
             .sorted { $0.ms != $1.ms ? $0.ms > $1.ms : $0.plays > $1.plays }
             .map { entry in
@@ -249,15 +405,35 @@ struct ReplayBucketMerger {
             busiestDayMs = ms
             busiestDay = day
         }
+        let sortedDailyTotals = days
+            .filter { $0.value > 0 }
+            .sorted { $0.key < $1.key }
+            .map { ReplayDayTotal(date: $0.key, ms: $0.value) }
+        let activeDaysCount = sortedDailyTotals.count
+        let totalDailyMs = sortedDailyTotals.reduce(0) { $0 + $1.ms }
+        let dailyAverageMs = activeDaysCount > 0 ? (totalDailyMs / Int64(activeDaysCount)) : 0
+        let trackMsSum = tracks.values.reduce(0) { $0 + $1.ms }
+        let effectiveTotalMs = (usedLegacyDayFallback && fallbackDayMs > 0) ? fallbackDayMs : trackMsSum
+        let mostReplayed = rankedSongs
+            .filter { $0.plays > 0 }
+            .max { lhs, rhs in
+                lhs.plays != rhs.plays ? lhs.plays < rhs.plays : lhs.ms < rhs.ms
+            }
         return ReplaySummary(
             period: period, label: label,
-            totalMs: tracks.values.reduce(0) { $0 + $1.ms },
+            totalMs: effectiveTotalMs,
             totalPlays: tracks.values.reduce(0) { $0 + $1.plays },
             songs: rankedSongs, artists: rankedArtists, albums: rankedAlbums, genres: rankedGenres,
             hourOfDay: hours,
             busiestDay: busiestDay, busiestDayMs: busiestDayMs,
             distinctSongs: tracks.count, distinctArtists: artists.count, distinctAlbums: albums.count,
-            since: earliest
+            since: earliest,
+            currentStreakDays: streaks.current,
+            longestStreakDays: streaks.longest,
+            activeDaysCount: activeDaysCount,
+            dailyAverageMs: dailyAverageMs,
+            dailyTotals: sortedDailyTotals,
+            mostReplayed: mostReplayed
         )
     }
 }

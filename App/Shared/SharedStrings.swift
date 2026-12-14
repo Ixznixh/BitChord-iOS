@@ -63,4 +63,7 @@ enum SharedStrings {
     static var shuffleOn: String { tr("shuffle_on", "Shuffle on") }
     static var shuffleOff: String { tr("shuffle_off", "Shuffle off") }
     static var appName: String { tr("app_name", "BitChord") }
+    static var liveActivityAutomix: String { tr("live_activity_automix", "AutoMix") }
+    static var liveActivityPlaying: String { tr("live_activity_playing", "Playing on BitChord") }
+    static var liveActivityPaused: String { tr("live_activity_paused", "Paused") }
 }

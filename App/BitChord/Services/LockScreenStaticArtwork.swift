@@ -23,9 +23,19 @@ enum LockScreenStaticArtwork {
 
     private static let preparedCache: NSCache<NSString, CGImageBox> = {
         let cache = NSCache<NSString, CGImageBox>()
-        cache.countLimit = 24
+        cache.countLimit = 10
         return cache
     }()
+
+    private static let sharedSRGBColorSpace: CGColorSpace =
+        CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
+    private static let sharedCIContext: CIContext = CIContext(options: [
+        .workingColorSpace: sharedSRGBColorSpace,
+        .outputColorSpace: sharedSRGBColorSpace,
+        .highQualityDownsample: true,
+        .cacheIntermediates: false,
+    ])
 
     /// Wrapper so CoreGraphics `CGImage` stays type-safe inside `NSCache` while `Sendable`.
     private final class CGImageBox: NSObject, @unchecked Sendable {
@@ -134,13 +144,8 @@ enum LockScreenStaticArtwork {
     }
 
     private static func composeNonSquareFrame(from source: CGImage, seedKey: String, side: CGFloat) -> CGImage? {
-        let sRGB = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        let ciContext = CIContext(options: [
-            .workingColorSpace: sRGB,
-            .outputColorSpace: sRGB,
-            .highQualityDownsample: true,
-            .cacheIntermediates: false,
-        ])
+        let sRGB = sharedSRGBColorSpace
+        let ciContext = sharedCIContext
 
         let bounds = CGRect(x: 0, y: 0, width: side, height: side)
         let canvasSize = bounds.size

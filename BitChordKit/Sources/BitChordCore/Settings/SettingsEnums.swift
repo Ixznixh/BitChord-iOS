@@ -151,6 +151,15 @@ public enum DirectSourceStream: String, Codable, Hashable, Sendable, CaseIterabl
     case always = "ALWAYS"
 }
 
+/// Unified playback transition mode selectable in settings.
+public enum AutoMixMode: String, Codable, Hashable, Sendable, CaseIterable, Identifiable {
+    case off = "OFF"
+    case crossfade = "CROSSFADE"
+    case smart = "SMART"
+
+    public var id: String { rawValue }
+}
+
 /// CPU budget for Automix's background analysis (not its audible mix algorithm).
 public enum AutomixPerformanceMode: String, Codable, Hashable, Sendable, CaseIterable {
     case efficient = "EFFICIENT"

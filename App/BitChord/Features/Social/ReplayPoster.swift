@@ -303,6 +303,10 @@ enum ReplayPoster {
             text(ellipsised(line.value, font: valueFont, width: contentWidth - 320), x: margin + 320, baseline: y, font: valueFont, color: .white)
             y += 96
         }
+        if summary.longestStreakDays >= 2 {
+            text(L10n.replayLongestStreak, x: margin, baseline: y, font: body(42), color: white(0x80))
+            text(L10n.replayDaysShort(summary.longestStreakDays), x: margin + 320, baseline: y, font: body(52, bold: true), color: .white)
+        }
     }
 
     /// The scatter of covers the opening cards are built around.

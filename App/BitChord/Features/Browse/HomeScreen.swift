@@ -32,6 +32,9 @@ struct HomeScreen: View {
                         SignInBanner { model.router.present(.googleSignIn) }
                             .padding(.bottom, 8)
                     }
+                    SmartDJShelf(
+                        homeSongs: (feed.state.value ?? []).flatMap { $0.items.compactMap(\.shelfSong) }
+                    )
                     // Each state gets a container of its own. The shell's version switched states
                     // inside one LazyVStack, skeletons as `ForEach(0..<4, id: \.self)` and shelves as
                     // `ForEach(…, id: \.offset)`: the same ids, so the lazy stack kept the skeleton
