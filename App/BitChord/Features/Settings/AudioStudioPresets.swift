@@ -116,7 +116,7 @@ final class CustomEqualizerPresetStore {
 /// Honest live signal summary derived strictly from measured decoder & route state.
 @MainActor
 enum AudioStudioSignalSummary {
-    static func line(player: PlayerController, output: AudioRouting.Snapshot = AudioOutputStatus.shared.current, accountName: String?) -> String {
+    static func line(player: PlayerController, output: AudioOutputStatus.Snapshot = AudioOutputStatus.shared.current, accountName: String?) -> String {
         let snapshot = PlayerQuality.snapshot(player: player)
         let routeName = PlayerOutputLabel.activeName(of: output.outputs, accountName: accountName)
         if let signalLine = PlayerNerdStatsText.line(snapshot) {

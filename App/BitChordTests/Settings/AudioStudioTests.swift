@@ -1,5 +1,6 @@
 import AudioDSP
 import BitChordCore
+import PlaybackPolicy
 import SwiftUI
 import XCTest
 @testable import BitChord
@@ -40,7 +41,7 @@ final class AudioStudioTests: XCTestCase {
 
     func testAudioStudioSignalSummaryReportsIdleOrMeasuredStatsHonestly() {
         let app = makeSettingsTestApp(settings: makeSettingsTestSettings())
-        let summary = AudioStudioSignalSummary.line(player: app.player, output: .init(outputs: []), accountName: nil)
+        let summary = AudioStudioSignalSummary.line(player: app.player, output: AudioOutputStatus.Snapshot(), accountName: nil)
         XCTAssertTrue(summary.contains(L10n.audioStudioIdle))
         XCTAssertFalse(summary.contains("Hi-Res"))
         XCTAssertFalse(summary.contains("Lossless"))
