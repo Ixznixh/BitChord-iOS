@@ -25,7 +25,7 @@ final class SmartDJTests: XCTestCase {
         XCTAssertNotNil(app.smartDJ.lastMix)
         XCTAssertEqual(app.smartDJ.selectedMood, .chill)
         XCTAssertGreaterThanOrEqual(app.smartDJ.lastMix?.tracks.count ?? 0, 1)
-        XCTAssertTrue(app.player.queueState.tracks.map(\.videoId).contains(homeSeed.videoId))
+        XCTAssertTrue(app.player.songs.map(\.videoId).contains(homeSeed.videoId))
 
         let observer = SmartDJFeedbackObserver(
             feedback: app.smartDJFeedback,

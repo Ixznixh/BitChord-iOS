@@ -92,12 +92,13 @@ final class SmartDJCoordinator {
             personalizationEnabled: personalizationEnabled
         )
 
-        let catalog: any SmartDJCatalogSource = catalogOverride ?? RepositorySmartDJSource(repository: app.repository)
+        let catalog: (any SmartDJCatalogSource)? = catalogOverride
+            ?? (app.network.status.isOnline ? RepositorySmartDJSource(repository: app.repository) : nil)
         let mix = await SmartDJSessionBuilder.buildMix(
             mood: chosenMood,
             context: context,
             feedback: feedback,
-            catalog: app.network.isOnline ? catalog : nil
+            catalog: catalog
         )
         lastMix = mix
 
