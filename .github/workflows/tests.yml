@@ -93,11 +93,11 @@ jobs:
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b > /dev/null
-          if ! xcodebuild -showdestinations $XCB_FLAGS 2>/dev/null | grep -q "$UDID"; then
+          if ! xcodebuild -showdestinations $XCB_FLAGS -derivedDataPath .derived-ci -clonedSourcePackagesDirPath .spm 2>/dev/null | grep -q "$UDID"; then
             echo "ERROR: Simulator $UDID is not listed in xcodebuild -showdestinations."
             xcrun simctl list runtimes available
             xcrun simctl list devices available
-            xcodebuild -showdestinations $XCB_FLAGS || true
+            xcodebuild -showdestinations $XCB_FLAGS -derivedDataPath .derived-ci -clonedSourcePackagesDirPath .spm || true
             exit 1
           fi
 
