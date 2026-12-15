@@ -55,7 +55,7 @@ final class SmartDJTests: XCTestCase {
 
         app.settings.smartDjPersonalizationEnabled = false
         _ = await host(
-            shelf.environment(\.accessibilityReduceTransparency, true),
+            shelf.environment(\.dynamicTypeSize, .accessibility3),
             app: app,
             colorScheme: .light
         )
