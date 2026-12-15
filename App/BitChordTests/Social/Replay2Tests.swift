@@ -12,14 +12,23 @@ final class Replay2Tests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
 
-        let stats = ReplayListeningStats(store: JSONFileStore(directory: dir), now: {
+        let facts = ReplayArtistFacts(store: JSONFileStore(directory: dir))
+        let stats = ReplayListeningStats(store: JSONFileStore(directory: dir), facts: facts, now: {
             Date(timeIntervalSince1970: Double(nowMs) / 1000.0)
         })
         let recorder = ReplayListeningRecorder(sink: stats, nowMillis: { nowMs })
         var recordingEnabled = false
+        let enrichment = ReplayEnrichment(
+            stats: stats,
+            facts: facts,
+            spacing: .zero,
+            trackLinks: { _ in throw URLError(.notConnectedToInternet) },
+            searchArtist: { _ in nil },
+            topTags: { _ in [] }
+        )
         let observer = ReplayObserver(
             recorder: recorder,
-            enrichment: ReplayEnrichment(facts: ReplayArtistFacts(store: JSONFileStore(directory: dir)), queue: { _ in }),
+            enrichment: enrichment,
             isEnabled: { recordingEnabled }
         )
         let song = Song(videoId: "privacy-1", title: "Private Song", artist: "Artist", durationText: "3:00")
