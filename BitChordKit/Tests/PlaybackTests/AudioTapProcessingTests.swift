@@ -182,7 +182,7 @@ final class AudioTapProcessingTests: EngineTestCase {
     /// render rate on the sheet, or the summary and resampler describe the track that just ended.
     func testAnItemWithNoReadableTrackFormatClearsThePriorRenderRate() async throws {
         let tone = try tone(4, name: "rate-before")
-        let (server, playlist) = try await HLSFixture.serve(seconds: 4)
+        let (server, playlist, _) = try await HLSFixture.serve(seconds: 4)
         defer { server.stop() }
         let hls = PlayableItem(id: "hls-rate", title: "HLS", artist: "Test", source: .asset { AVURLAsset(url: playlist) })
         let h = harness(queue: [tone, hls])

@@ -1,8 +1,19 @@
 import BitChordCore
 import Lyrics
+import QuartzCore
 import SwiftUI
 import XCTest
 @testable import BitChord
+
+/// Samples a rendered Core Animation frame once, not several times per display refresh.
+@MainActor
+private final class LyricsBreakFrameSampler: NSObject {
+    private let sample: @MainActor (CFTimeInterval) -> Void
+    init(sample: @escaping @MainActor (CFTimeInterval) -> Void) {
+        self.sample = sample
+    }
+    @objc func tick(_ link: CADisplayLink) { sample(link.timestamp) }
+}
 
 /// PORTING.md "Synced lyrics": line and word highlighting, duet sides, backing vocals,
 /// instrumental gaps, blur on unfocused lines — the panel's state, its clock and its renderer.
@@ -588,16 +599,21 @@ final class SyncedLyricsPanelTests: XCTestCase {
         // ignored as a measurement artifact, while any sustained jump is still recorded.
         func play(from: Int, to: Int) {
             clock.reset(positionMs: from, isPlaying: true)
-            var last: (tops: [CGFloat], at: Date)?
+            var last: (tops: [CGFloat], at: CFTimeInterval)?
             var pending: [String: (was: CGFloat, note: String)] = [:]
-            while clock.positionMs < to {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.008))
-                // A row's layer seen before its first commit reads as the window's origin: skipped.
-                let tops = below.compactMap { host.lyricsVoice($0)?.drawnTopInWindow }.filter { abs($0) > 0.5 }
-                let now = Date()
-                guard tops.count == below.count else { last = nil; continue }
+            var sampleCount = 0
+            let sampler = LyricsBreakFrameSampler { timestamp in
+                guard last.map({ timestamp > $0.at }) ?? true else { return }
+                // A model layer is not a rendered frame: falling back to it in
+                // the middle of an animation can report the final position early.
+                let tops = below.compactMap { text -> CGFloat? in
+                    guard let voice = host.lyricsVoice(text), let rendered = voice.layer.presentation() else { return nil }
+                    return rendered.convert(CGPoint.zero, to: nil).y
+                }.filter { abs($0) > 0.5 }
+                guard tops.count == below.count else { return }
+                sampleCount += 1
                 if let last {
-                    let maximumTravel = CGFloat(1_400 * now.timeIntervalSince(last.at) + 8)
+                    let maximumTravel = CGFloat(1_400 * (timestamp - last.at) + 8)
                     for ((text, was), top) in zip(zip(below, last.tops), tops) {
                         if let prior = pending.removeValue(forKey: text) {
                             if abs(top - prior.was) > 1 {
@@ -608,8 +624,17 @@ final class SyncedLyricsPanelTests: XCTestCase {
                         }
                     }
                 }
-                last = (tops, now)
+                last = (tops, timestamp)
             }
+            let link = CADisplayLink(target: sampler, selector: #selector(LyricsBreakFrameSampler.tick(_:)))
+            link.add(to: .main, forMode: .common)
+            defer { link.invalidate() }
+            let deadline = Date().addingTimeInterval(4)
+            while clock.positionMs < to, Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.008))
+            }
+            XCTAssertGreaterThanOrEqual(clock.positionMs, to, "the lyric clock did not reach the end of the sample")
+            XCTAssertGreaterThanOrEqual(sampleCount, 10, "not enough rendered frames to measure the break")
             for (_, item) in pending { jumps.append(item.note) }
         }
         play(from: 2_900, to: 4_200)    // the page moves onto the break and the dots open
