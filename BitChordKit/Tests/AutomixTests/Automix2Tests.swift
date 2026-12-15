@@ -2,10 +2,10 @@ import XCTest
 @testable import Automix
 
 final class Automix2Tests: XCTestCase {
-    func testHarmonicCompatibilityCheckMatchesFifthsAndRelativeKeys() {
-        XCTAssertTrue(TransitionPlanner.isHarmonicallyCompatible("C", "G"))
-        XCTAssertTrue(TransitionPlanner.isHarmonicallyCompatible("Am", "C"))
-        XCTAssertFalse(TransitionPlanner.isHarmonicallyCompatible("C", "F#"))
+    func testHarmonicCompatibilityCheckMatchesFifthsAndTones() {
+        XCTAssertTrue(TransitionPlanner.isHarmonicallyCompatible("C major", "G major"))
+        XCTAssertTrue(TransitionPlanner.isHarmonicallyCompatible("C major", "D major"))
+        XCTAssertFalse(TransitionPlanner.isHarmonicallyCompatible("C major", "F♯ major"))
     }
 
     func testOptionalHarmonicMatchingGatesAndUnlocksPhraseSwitchBlend() {
@@ -22,7 +22,7 @@ final class Automix2Tests: XCTestCase {
             downbeats: downbeats,
             phraseBoundaries: downbeats,
             firstBeat: 0,
-            key: "C",
+            key: "C major",
             keyConfidence: 0.85,
             audibleStartTime: 0,
             contentEndTime: 180,
@@ -41,7 +41,7 @@ final class Automix2Tests: XCTestCase {
             downbeats: downbeats,
             phraseBoundaries: downbeats,
             firstBeat: 0,
-            key: "F#",
+            key: "F♯ major",
             keyConfidence: 0.85,
             audibleStartTime: 0,
             introEndTime: 16,
