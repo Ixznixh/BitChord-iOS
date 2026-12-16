@@ -81,6 +81,27 @@ final class LockScreenStaticArtworkTests: XCTestCase {
         }
     }
 
+    func testNearSquareCoversFillSquareCardWithoutCropping() throws {
+        let canvas = CGSize(width: LockScreenStaticArtwork.nonSquareCanvasSide,
+                            height: LockScreenStaticArtwork.nonSquareCanvasSide)
+        for size in [CGSize(width: 1040, height: 1000), CGSize(width: 1000, height: 1040),
+                     CGSize(width: 1280, height: 720), CGSize(width: 600, height: 900)] {
+            let placement = LockScreenStaticArtwork.artworkRectAndFeather(sourceSize: size, canvasSize: canvas)
+            XCTAssertGreaterThanOrEqual(placement.rect.minX, -0.01)
+            XCTAssertGreaterThanOrEqual(placement.rect.minY, -0.01)
+            XCTAssertLessThanOrEqual(placement.rect.maxX, canvas.width + 0.01)
+            XCTAssertLessThanOrEqual(placement.rect.maxY, canvas.height + 0.01)
+            XCTAssertEqual(placement.rect.width / placement.rect.height, size.width / size.height, accuracy: 0.001)
+        }
+
+        for size in [CGSize(width: 1040, height: 1000), CGSize(width: 1000, height: 1040)] {
+            let cover = try makeImage(size: size, top: .systemOrange, bottom: .systemTeal)
+            let result = try XCTUnwrap(LockScreenStaticArtwork.prepare(cover, seedKey: "near-square"))
+            XCTAssertEqual(result.width, Int(canvas.width))
+            XCTAssertEqual(result.height, Int(canvas.height))
+        }
+    }
+
     func testPlaybackSourceFactoryUses1200PxThumbnailAndResolvesEmbeddedAudioArtworkOffline() async throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "static-art-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

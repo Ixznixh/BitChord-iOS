@@ -165,6 +165,7 @@ struct LyricsShareSheet: View {
         // Android's sheet wraps its column; a large detent left half the screen empty under the
         // buttons.
         .fittedSheet()
+        .liquidGlassSheet()
     }
 
     /// The card is only as tall as its lines, so the frame follows it: a strip comes out wide, a

@@ -63,12 +63,23 @@ public struct NowPlayingAnimatedArtwork: Equatable, Sendable {
     /// publishes the clip only while that item is current, so a resolve that finishes just after
     /// a track change can never show the last track's motion under the new one.
     public var itemID: String?
+    /// Optional pre-rendered first frame. The artwork ID must include its content identity.
+    /// Supplying it lets the system request a matching portrait preview synchronously.
+    public var previewImage: CGImage?
 
-    public init(fileURL: URL, pixels: CGSize, artworkID: String, itemID: String? = nil) {
+    public init(fileURL: URL, pixels: CGSize, artworkID: String, itemID: String? = nil, previewImage: CGImage? = nil) {
         self.fileURL = fileURL
         self.pixels = pixels
         self.artworkID = artworkID
         self.itemID = itemID
+        self.previewImage = previewImage
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        // A changed preview is required to have a changed artworkID. Do not compare
+        // CGImage object identity (rendering the same cover again is not a new artwork).
+        lhs.fileURL == rhs.fileURL && lhs.pixels == rhs.pixels &&
+        lhs.artworkID == rhs.artworkID && lhs.itemID == rhs.itemID
     }
 }
 
@@ -242,6 +253,10 @@ enum NowPlayingInfoBuilder {
             // square still cover under a 3:4 clip is what the iPhone's tall lock screen refused.
             // The still stands in only for a square clip whose frame can't be read.
             previewImageRequestHandler: { size, completion in
+                if let preview = animated.previewImage {
+                    completion(UIImage(cgImage: preview))
+                    return
+                }
                 Task {
                     if let frame = await firstFrame(of: animated.fileURL, fitting: size) {
                         completion(UIImage(cgImage: frame))
