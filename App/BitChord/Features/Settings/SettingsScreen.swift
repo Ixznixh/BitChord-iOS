@@ -258,9 +258,30 @@ struct SettingsScreen: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .sensoryFeedback(.selection, trigger: settings.themeMode)
+                .onChange(of: settings.themeMode) { Haptics.shared.play(.select) }
             }
             .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 14, trailing: 16))
+        case .hapticFeedbackEnabled:
+            SettingsToggleRow(symbol: "waveform.path", title: L10n.hapticFeedback,
+                              isOn: $settings.hapticFeedbackEnabled)
+        case .keepScreenOn:
+            SettingsToggleRow(symbol: "sun.max", title: L10n.keepScreenOn,
+                              subtitle: L10n.keepScreenOnSubtitle, isOn: $settings.keepScreenOn)
+        case .hidePlayerHandle:
+            SettingsToggleRow(symbol: "minus", title: L10n.hidePlayerHandle,
+                              subtitle: L10n.hidePlayerHandleSubtitle, isOn: $settings.hidePlayerHandle)
+        case .homeSpeedDial:
+            SettingsToggleRow(symbol: "square.grid.2x2", title: L10n.speedDial,
+                              subtitle: L10n.speedDialSubtitle, isOn: $settings.homeSpeedDial)
+        case .hideRecents:
+            SettingsToggleRow(symbol: "clock", title: L10n.hideRecents,
+                              isOn: $settings.hideRecents)
+        case .hideTopPicks:
+            SettingsToggleRow(symbol: "star", title: L10n.hideTopPicks,
+                              isOn: $settings.hideTopPicks)
+        case .hideHomeMoods:
+            SettingsToggleRow(symbol: "face.smiling", title: L10n.hideHomeMoods,
+                              isOn: $settings.hideHomeMoods)
         case .reduceAnimation:
             SettingsToggleRow(symbol: "circle.dashed", title: L10n.reduceAnimation,
                               subtitle: L10n.reduceAnimationSubtitle, isOn: $settings.reduceAnimation)

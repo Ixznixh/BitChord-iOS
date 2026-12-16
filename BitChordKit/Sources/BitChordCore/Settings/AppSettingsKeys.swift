@@ -62,6 +62,20 @@ extension AppSettings {
         case legacyMeshGradient = "legacy_mesh_gradient"
         case lastPlayerScreen = "last_player_screen"
 
+        case hapticFeedbackEnabled = "haptic_feedback_enabled"
+
+        case keepScreenOn = "keep_screen_on"
+
+        case hidePlayerHandle = "hide_player_handle"
+
+        case homeSpeedDial = "home_speed_dial"
+
+        case hideRecents = "hide_recents"
+
+        case hideTopPicks = "hide_top_picks"
+
+        case hideHomeMoods = "hide_home_moods"
+
         // Canvas
         case animatedCanvas = "animated_canvas"
         case canvasOverCellular = "canvas_over_cellular"

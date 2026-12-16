@@ -37,6 +37,18 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(L10n.chineseTraditional, "中文（繁體）")
     }
 
+    func testPersianAndSwedishLanguageCatalogs() {
+        LanguageBundle.override = "fa"
+        XCTAssertEqual(L10n.cancel, "لغو")
+        XCTAssertEqual(LanguageBundle.layoutDirection, .rightToLeft)
+        XCTAssertNotEqual(L10n.speedDial, "speed_dial")
+        LanguageBundle.override = "sv"
+        XCTAssertEqual(L10n.cancel, "Avbryt")
+        XCTAssertEqual(L10n.songCountPlural(1), "1 låt")
+        XCTAssertEqual(L10n.songCountPlural(3), "3 låtar")
+        XCTAssertEqual(LanguageBundle.layoutDirection, .leftToRight)
+    }
+
     func testRussianUsesAllPluralCategories() {
         LanguageBundle.override = "ru"
         XCTAssertEqual(L10n.songCountPlural(1), "1 песня")

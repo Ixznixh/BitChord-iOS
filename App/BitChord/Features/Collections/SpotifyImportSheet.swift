@@ -12,6 +12,7 @@ struct SpotifyImportSheet: View {
     @State private var link = ""
     @State private var statusMessage: String?
     @State private var isWorking = false
+    @State private var importWritten = false
     @State private var unmatchedCount = 0
     @State private var showingConnectedLibrary = false
 
@@ -74,13 +75,14 @@ struct SpotifyImportSheet: View {
                     Button(L10n.spotifyImportButton) {
                         Task { await runImport() }
                     }
-                    .disabled(isWorking || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(isWorking || importWritten || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .navigationDestination(isPresented: $showingConnectedLibrary) {
                 SpotifyLibraryScreen()
             }
         }
+        .interactiveDismissDisabled(isWorking)
     }
 
     @MainActor
@@ -89,6 +91,7 @@ struct SpotifyImportSheet: View {
             statusMessage = L10n.spotifyImportInvalid
             return
         }
+        let listener = service.listenerKey
         isWorking = true
         unmatchedCount = 0
         statusMessage = L10n.spotifyImportFetching
@@ -110,11 +113,14 @@ struct SpotifyImportSheet: View {
                 isWorking = false
                 return
             }
-            _ = try await service.createPlaylist(title: playlist.name, privacy: .private, videoIds: matchedIds)
+            let outcome = try await SpotifyImportWriter.write(title: playlist.name, ids: matchedIds,
+                                                               service: service, listener: listener)
+            importWritten = true
             unmatchedCount = missed
-            statusMessage = L10n.spotifyImportDone(playlist.name)
+            statusMessage = outcome.complete ? L10n.spotifyImportDone(playlist.name)
+                : L10n.spotifyImportPartial(outcome.confirmedCount, outcome.requestedCount)
             await CollectionsStore.shared(for: model).refreshLibrary()
-            if missed == 0 { dismiss() }
+            if missed == 0 && outcome.complete { dismiss() }
         } catch {
             statusMessage = L10n.spotifyImportFailed(error.localizedDescription)
         }

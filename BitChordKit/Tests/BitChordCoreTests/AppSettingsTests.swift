@@ -16,6 +16,34 @@ final class AppSettingsTests: XCTestCase {
         AppSettings(defaults: defaults, credentials: credentials)
     }
 
+    func testV111SettingsPersistWithAndroidKeysAndSafeDefaults() {
+        let settings = makeSettings()
+        XCTAssertTrue(settings.hapticFeedbackEnabled)
+        XCTAssertFalse(settings.keepScreenOn)
+        XCTAssertFalse(settings.hidePlayerHandle)
+        XCTAssertFalse(settings.homeSpeedDial)
+        XCTAssertFalse(settings.hideRecents)
+        XCTAssertFalse(settings.hideTopPicks)
+        XCTAssertFalse(settings.hideHomeMoods)
+        settings.hapticFeedbackEnabled = false
+        settings.keepScreenOn = true
+        settings.hidePlayerHandle = true
+        settings.homeSpeedDial = true
+        settings.hideRecents = true
+        settings.hideTopPicks = true
+        settings.hideHomeMoods = true
+        let restored = makeSettings()
+        XCTAssertFalse(restored.hapticFeedbackEnabled)
+        XCTAssertTrue(restored.keepScreenOn)
+        XCTAssertTrue(restored.hidePlayerHandle)
+        XCTAssertTrue(restored.homeSpeedDial)
+        XCTAssertTrue(restored.hideRecents)
+        XCTAssertTrue(restored.hideTopPicks)
+        XCTAssertTrue(restored.hideHomeMoods)
+        XCTAssertEqual(defaults.object(forKey: "home_speed_dial") as? Bool, true)
+        XCTAssertEqual(defaults.object(forKey: "haptic_feedback_enabled") as? Bool, false)
+    }
+
     // MARK: Defaults
 
     func testAFreshInstallHasAndroidsDefaults() {

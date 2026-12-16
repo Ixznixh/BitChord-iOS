@@ -119,6 +119,7 @@ struct ReplayShareSheet: View {
         // Android's sheet (skipPartiallyExpanded) wraps its column; a large detent left half the
         // screen empty under the buttons.
         .fittedSheet()
+        .liquidGlassSheet()
     }
 
     /// Small enough that the two buttons are on screen with it.

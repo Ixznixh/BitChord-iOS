@@ -138,11 +138,14 @@ struct NowPlayingScreen: View {
         }
         .onChange(of: model.panes.lyricsOpen, initial: true) { _, open in
             // Lyrics are read continuously: hold off the screen timeout while they're up.
-            UIApplication.shared.isIdleTimerDisabled = open
+            UIApplication.shared.isIdleTimerDisabled = open || settings.keepScreenOn
             // A pick belongs to the panel and its bar: leaving the lyrics takes both away, and the
             // deck that stands down while picking comes back with the pane. Android gets the same
             // from its back handler, which is what a closed pane is here.
             if !open { lyricsShare.cancel() }
+        }
+        .onChange(of: settings.keepScreenOn) { _, enabled in
+            UIApplication.shared.isIdleTimerDisabled = enabled || model.panes.lyricsOpen
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
@@ -187,13 +190,11 @@ struct NowPlayingScreen: View {
                 isPlaying: player.isPlaying
             )
             .presentationDetents([.medium, .large])
-            .presentationBackground(.ultraThinMaterial)
-            .preferredColorScheme(.dark)
+            .liquidGlassSheet(.playerDark)
         case .pipeline:
             AudioPipelineSheet(pipeline: AudioPipelineSheet.build(player: player, settings: settings), isPlaying: player.isPlaying)
                 .presentationDetents([.large])
-                .presentationBackground(.ultraThinMaterial)
-                .preferredColorScheme(.dark)
+                .liquidGlassSheet(.playerDark)
         case .songActions:
             if let song = player.currentSong {
                 // The song menu knows it was opened from the player (the player is up and this is
@@ -304,6 +305,7 @@ private struct PortraitPlayer: View {
                 PlayerTopStrip(
                     caption: settings.hideSongStatus ? nil : player.playingFrom?.caption,
                     captionVisible: main,
+                    handleVisible: !settings.hidePlayerHandle,
                     onCaption: openPlaybackOrigin,
                     onClose: { router.nowPlaying.close() }
                 )

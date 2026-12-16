@@ -179,8 +179,18 @@ struct ReplayBucketMerger {
     }
 
     func toSummary(period: ReplayPeriod, label: String, facts: (any ReplayArtistFactsReading)?) -> ReplaySummary {
-        let rankedSongs = tracks.values
-            .sorted { $0.ms != $1.ms ? $0.ms > $1.ms : $0.plays > $1.plays }
+        let music = tracks.values.filter { !$0.countsAsPodcast }
+        let topMs = Double(max(1, music.map(\.ms).max() ?? 0))
+        let topPlays = Double(max(1, music.map(\.plays).max() ?? 0))
+        let rankedSongs = music
+            .sorted { lhs, rhs in
+                let left = Double(lhs.ms) / topMs + Double(lhs.plays) / topPlays
+                let right = Double(rhs.ms) / topMs + Double(rhs.plays) / topPlays
+                if left != right { return left > right }
+                if lhs.ms != rhs.ms { return lhs.ms > rhs.ms }
+                if lhs.plays != rhs.plays { return lhs.plays > rhs.plays }
+                return lhs.id < rhs.id
+            }
             .map { entry in
                 ReplayRankedSong(
                     song: Song(
@@ -252,11 +262,11 @@ struct ReplayBucketMerger {
         return ReplaySummary(
             period: period, label: label,
             totalMs: tracks.values.reduce(0) { $0 + $1.ms },
-            totalPlays: tracks.values.reduce(0) { $0 + $1.plays },
+            totalPlays: rankedSongs.reduce(0) { $0 + $1.plays },
             songs: rankedSongs, artists: rankedArtists, albums: rankedAlbums, genres: rankedGenres,
             hourOfDay: hours,
             busiestDay: busiestDay, busiestDayMs: busiestDayMs,
-            distinctSongs: tracks.count, distinctArtists: artists.count, distinctAlbums: albums.count,
+            distinctSongs: rankedSongs.count, distinctArtists: artists.count, distinctAlbums: albums.count,
             since: earliest
         )
     }

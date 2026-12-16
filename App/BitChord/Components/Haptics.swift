@@ -1,3 +1,4 @@
+import BitChordCore
 import SwiftUI
 import UIKit
 
@@ -74,7 +75,7 @@ final class Haptics {
     func play(_ haptic: Haptic) {
         played.append(haptic)
         if played.count > 32 { played.removeFirst(played.count - 32) }
-        guard isMotorEnabled else { return }
+        guard isMotorEnabled, AppSettings.shared.hapticFeedbackEnabled else { return }
         var at: TimeInterval = 0
         for beat in haptic.beats {
             at += beat.delay
@@ -83,6 +84,7 @@ final class Haptics {
                 generator.impactOccurred(intensity: beat.intensity)
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + at) {
+                    guard self.isMotorEnabled, AppSettings.shared.hapticFeedbackEnabled else { return }
                     generator.impactOccurred(intensity: beat.intensity)
                 }
             }

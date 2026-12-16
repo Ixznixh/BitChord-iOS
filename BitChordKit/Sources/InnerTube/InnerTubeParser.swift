@@ -213,6 +213,25 @@ public enum InnerTubeParser {
             .o("tabRenderer").o("content").o("sectionListRenderer").a("contents") ?? []
     }
 
+    static func parseHomeChips(_ response: InnerTubeJSON) -> [HomeChip] {
+        let chips = response.o("contents").o("singleColumnBrowseResultsRenderer").a("tabs")?.first
+            .o("tabRenderer").o("content").o("sectionListRenderer")
+            .o("header").o("chipCloudRenderer").a("chips") ?? []
+        var titles = Set<String>()
+        var paramsSeen = Set<String>()
+        return chips.compactMap { chip in
+            guard let renderer = chip.o("chipCloudChipRenderer"),
+                  let endpoint = renderer.o("navigationEndpoint").o("browseEndpoint"),
+                  endpoint.s("browseId") == "FEmusic_home",
+                  let params = endpoint.s("params"), !params.isBlankText else { return nil }
+            let title = renderer.o("text").runs().trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty, !titles.contains(title), !paramsSeen.contains(params) else { return nil }
+            titles.insert(title)
+            paramsSeen.insert(params)
+            return HomeChip(title: title, params: params)
+        }
+    }
+
     /// The Moods & genres browse page is a set of navigation-button grids, not a normal carousel.
     /// Keep the browse params on every button: they select the playlist shelves that belong to that
     /// exact mood or genre.

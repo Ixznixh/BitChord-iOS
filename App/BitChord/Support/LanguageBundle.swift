@@ -12,7 +12,7 @@ enum LanguageBundle {
     static let overrideKey = "app_language_override"
 
     /// Every localization the app ships, in the order the language picker lists them.
-    static let supported = ["en", "de", "es", "fr", "he", "hi", "id", "it", "ja", "ko", "pl", "pt", "ru", "th", "tr", "vi", "zh-Hans", "zh-Hant"]
+    static let supported = ["en", "de", "es", "fr", "he", "hi", "id", "it", "ja", "ko", "pl", "pt", "ru", "th", "tr", "vi", "zh-Hans", "zh-Hant", "fa", "sv"]
 
     static var override: String? {
         get { UserDefaults.standard.string(forKey: overrideKey) }
@@ -33,12 +33,26 @@ enum LanguageBundle {
         return bundle
     }
 
+    /// The additional language table retains the existing iOS format ABI, including plurals.
+    static func localizedString(_ key: String, table: String) -> String {
+        let code = AppLanguage.current().code
+        if ["fa", "sv"].contains(code),
+           let path = Bundle.main.path(forResource: code, ofType: "lproj"),
+           let localized = Bundle(path: path) {
+            let translated = localized.localizedString(forKey: table + "." + key, value: "", table: "V111Languages")
+            if translated != table + "." + key && !translated.isEmpty { return translated }
+        }
+        let english = Bundle.main.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main
+        let fallback = english.localizedString(forKey: key, value: key, table: table)
+        return current.localizedString(forKey: key, value: fallback, table: table)
+    }
+
     /// Locale used for number formatting in localized strings.
     static var locale: Locale {
         override.map(Locale.init(identifier:)) ?? .current
     }
 
-    /// Hebrew is the one right-to-left language shipped; SwiftUI mirrors the layout from this.
+    /// Hebrew and Persian are right-to-left; SwiftUI mirrors the layout from this.
     static var layoutDirection: LayoutDirection {
         layoutDirection(override: override, preferred: Locale.preferredLanguages)
     }

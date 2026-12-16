@@ -40,7 +40,15 @@ enum SharedStrings {
     }
 
     static func tr(_ key: String, _ fallback: String) -> String {
-        NSLocalizedString(key, tableName: "Localizable", bundle: bundle, value: fallback, comment: "")
+        let code = languageOverride ?? appBundle.preferredLocalizations.first
+        if let code, ["fa", "sv"].contains(code),
+           let path = appBundle.path(forResource: code, ofType: "lproj"),
+           let localized = Bundle(path: path) {
+            let newKey = "Localizable." + key
+            let result = localized.localizedString(forKey: newKey, value: "", table: "V111Languages")
+            if result != newKey && !result.isEmpty { return result }
+        }
+        return NSLocalizedString(key, tableName: "Localizable", bundle: bundle, value: fallback, comment: "")
     }
 
     static var widgetNothingPlayed: String { tr("widget_nothing_played", "Nothing played yet") }

@@ -188,7 +188,7 @@ struct SettingsToggleRow: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.45)
         .frame(minHeight: 28)
-        .sensoryFeedback(.selection, trigger: isOn)
+        .onChange(of: isOn) { Haptics.shared.play(.select) }
     }
 }
 
@@ -206,7 +206,7 @@ struct SettingsSubToggleRow: View {
         }
         .tint(Color.accentColor)
         .padding(.leading, SettingsMetrics.textInset)
-        .sensoryFeedback(.selection, trigger: isOn)
+        .onChange(of: isOn) { Haptics.shared.play(.select) }
         // Pulled up against its parent: no top padding, 10 below (Android SettingsSubRow).
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
     }
@@ -242,7 +242,7 @@ struct SettingsSliderRow: View {
             }
             .padding(.leading, SettingsMetrics.textInset)
             .accessibilityValue(value)
-            .sensoryFeedback(.selection, trigger: sliderValue)
+            .onChange(of: sliderValue) { Haptics.shared.play(.select) }
         }
         .padding(.vertical, 4)
     }
@@ -374,7 +374,7 @@ struct SettingsChoiceSheet<Value: Hashable>: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .liquidGlassSheet()
     }
 }
 

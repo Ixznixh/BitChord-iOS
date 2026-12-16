@@ -14,6 +14,7 @@ import SwiftUI
 /// repository over a stubbed `URLSession`.
 protocol BrowseCatalog: Sendable {
     func home() async throws -> HomeFeed
+    func home(params: String) async throws -> HomeFeed
     func homeRecentlyPlayed() async throws -> HomeShelf?
     func homeSupplement(browseId: String) async throws -> [HomeShelf]
     func moreHome(token: String) async throws -> HomeFeed

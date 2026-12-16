@@ -68,6 +68,7 @@ final class AppModel {
     let searchHistory: SearchHistory
     let router: AppRouter
     let player: PlayerController
+    @ObservationIgnored private(set) lazy var phoneConnect = PhoneConnectService(player: player)
     let accounts: YouTubeAccountManager
     let sourceRegistry: SourceRegistry
     /// Whether the app is on screen (ui/ForegroundState.kt): work that only feeds the screen
@@ -110,11 +111,9 @@ final class AppModel {
     /// shows them (Android: MainViewModel's lyrics state). Follows the player from ``start()``.
     @ObservationIgnored private(set) lazy var currentLyrics = CurrentTrackLyrics(repository: lyrics)
 
-    /// The playing track's animated cover for the lock screen: the engine needs its
-    /// `MPMediaItemAnimatedArtwork` resolved as the track and the ``CanvasPolicy`` inputs change,
-    /// whether or not Now Playing is open. Follows the player from ``start()`` like
-    /// ``currentLyrics`` does.
-    @ObservationIgnored private(set) lazy var currentCanvas = CurrentTrackCanvas(app: self)
+    /// The playing track's motionless 3:4 system artwork. Independent of in-app Canvas
+    /// and playback; ordinary square artwork remains available as a fallback.
+    @ObservationIgnored private(set) lazy var currentCanvas = CurrentTrackPortraitArtwork(app: self)
 
     /// Lyrics for a download's tags.
     @ObservationIgnored private lazy var downloadLyrics: DownloadLyricsProvider = { [lyrics, settings] song in
@@ -488,9 +487,10 @@ final class AppModel {
         trackers.append(ChangeTracker.track({ [settings] in ReplayText.genresAvailable(settings: settings) }) { facts.genresEnabled = $0 })
         // Lyrics load when the track changes, whether or not the player is open.
         currentLyrics.follow(player: player, settings: settings)
-        // And the lock screen's animated cover is resolved on the same trigger, for the
-        // `MPMediaItemAnimatedArtwork` the engine publishes.
-        currentCanvas.follow(app: self)
+        // The real lock screen uses a still portrait offer, not the song's Canvas video.
+        if launch.integratesWithSystem && !launch.isUITest {
+            currentCanvas.follow(app: self)
+        }
         // The covers (and UHD Canvas clips when permitted) a skip lands on are warmed while this track plays.
         let canvasRepo = self.canvas
         let appSettings = self.settings
@@ -527,6 +527,7 @@ final class AppModel {
         let widgetObserver = WidgetSnapshotObserver(player: player)
         let observers: [PlaybackEventObserver] = [
             ScrobblingObserver(settings: settings),
+            ResonanceObserver(settings: .shared),
             DiscordPresenceObserver(
                 settings: settings,
                 speed: { [weak self] in self?.player.speed ?? 1 },

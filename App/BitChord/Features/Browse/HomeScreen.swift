@@ -20,6 +20,20 @@ struct HomeScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(AppSettings.self) private var settings
     @State private var feed = HomeFeedModel()
+    @AppStorage("ios_home_shelf_layout_v1") private var layoutData = Data()
+    @State private var customizing = false
+
+    private var layout: HomeShelfLayout { HomeShelfLayout.decode(layoutData) }
+
+    private var layoutBinding: Binding<HomeShelfLayout> {
+        Binding(get: { layout }, set: { layoutData = $0.encoded })
+    }
+
+    private func visibleShelves(_ shelves: [HomeShelf]) -> [HomeShelf] {
+        layout.visible(shelves, speedDial: settings.homeSpeedDial,
+                       hideRecents: settings.hideRecents, hideTopPicks: settings.hideTopPicks,
+                       hideMoods: settings.hideHomeMoods)
+    }
     /// The shelves on screen (by `feedKey`), so paging only runs while the tail is in view.
     @State private var onScreen: Set<String> = []
 
@@ -32,6 +46,7 @@ struct HomeScreen: View {
                         SignInBanner { model.router.present(.googleSignIn) }
                             .padding(.bottom, 8)
                     }
+                    if !feed.chips.isEmpty { categoryPicker }
                     // Each state gets a container of its own. The shell's version switched states
                     // inside one LazyVStack, skeletons as `ForEach(0..<4, id: \.self)` and shelves as
                     // `ForEach(…, id: \.offset)`: the same ids, so the lazy stack kept the skeleton
@@ -39,7 +54,7 @@ struct HomeScreen: View {
                     switch state {
                     case .loading:
                         VStack(alignment: .leading, spacing: 0) {
-                            if feed.recentlyPlayedLoading {
+                            if feed.recentlyPlayedLoading && !settings.hideRecents {
                                 RecentsSkeleton(listLayout: settings.homeRecentsViewType == .list, width: proxy.size.width)
                                 // Recents owns the leading layout while it loads, so the feed
                                 // behind it starts with ordinary shelves rather than a hero.
@@ -50,7 +65,7 @@ struct HomeScreen: View {
                         }
                         .transition(.opacity)
                     case .error(let message):
-                        BrowseMessage(message: message, actionTitle: L10n.retry) { reload() }
+                        BrowseMessage(message: message, actionTitle: L10n.retry) { selectCategory(feed.selectedChip) }
                         // The feed needs a connection; what's already on the device doesn't.
                         Button(DownloadsText.offlineBackup) { model.router.open(.offlineBackup) }
                             .buttonStyle(.borderedProminent)
@@ -58,7 +73,7 @@ struct HomeScreen: View {
                             .frame(maxWidth: .infinity)
                             .accessibilityIdentifier("home.offlineBackup")
                     case .success(let shelves):
-                        shelfList(shelves, width: proxy.size.width)
+                        shelfList(visibleShelves(shelves), width: proxy.size.width)
                     }
                 }
                 .padding(.bottom, 16)
@@ -66,6 +81,9 @@ struct HomeScreen: View {
             .refreshable {
                 await feed.refresh(model.repository, listener: model.accounts.listenerKey, signedIn: model.accounts.isSignedIn)
             }
+        }
+        .sheet(isPresented: $customizing) {
+            HomeCustomizationSheet(shelves: feed.state.value ?? [], layout: layoutBinding)
         }
         .navigationTitle(L10n.listenNow)
         .navigationBarTitleDisplayMode(.large)
@@ -96,9 +114,63 @@ struct HomeScreen: View {
         .accessibilityIdentifier("screen.home")
     }
 
+    private var categoryPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                categoryButton(L10n.showAll, chip: nil)
+                ForEach(feed.chips) { chip in
+                    categoryButton(chip.title, chip: chip)
+                }
+            }
+            .padding(.horizontal, BrowseMetrics.gutter)
+            .padding(.vertical, 8)
+        }
+        .accessibilityIdentifier("home.categories")
+    }
+
+    private func categoryButton(_ title: String, chip: HomeChip?) -> some View {
+        let selected = chip == feed.selectedChip
+        return Button {
+            guard !selected else { return }
+            selectCategory(chip)
+        } label: {
+            Text(title).font(.subheadline.weight(selected ? .semibold : .regular))
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .foregroundStyle(selected ? Color(uiColor: .systemBackground) : Color.primary)
+                .background(selected ? Color.primary : Color.secondary.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func selectCategory(_ chip: HomeChip?) {
+        let catalog = model.repository
+        let listener = model.accounts.listenerKey
+        let signedIn = model.accounts.isSignedIn
+        onScreen.removeAll()
+        Task { await feed.select(chip, catalog: catalog, listener: listener, signedIn: signedIn) }
+    }
+
     private func shelfList(_ shelves: [HomeShelf], width: CGFloat) -> some View {
         LazyVStack(alignment: .leading, spacing: 0) {
-            if feed.recentlyPlayedLoading {
+            Button {
+                customizing = true
+            } label: {
+                Label(L10n.customizeHome, systemImage: "slider.horizontal.3")
+                    .font(.subheadline)
+            }
+            .buttonStyle(.bordered)
+            .padding(.horizontal, BrowseMetrics.gutter)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("home.customize")
+            if shelves.isEmpty && !feed.loadingMore {
+                BrowseMessage(message: L10n.noResults)
+                if feed.continuation != nil {
+                    Button(L10n.more) { Task { await feed.loadMore(model.repository) } }
+                        .padding(.horizontal, BrowseMetrics.gutter)
+                }
+            }
+            if feed.recentlyPlayedLoading && !settings.hideRecents {
                 RecentsSkeleton(listLayout: settings.homeRecentsViewType == .list, width: width)
             }
             // Keyed by position and title, like HomeScreen.kt's `shelf.title + index`.
@@ -129,9 +201,11 @@ struct HomeScreen: View {
     @ViewBuilder
     private func shelfView(index: Int, shelf: HomeShelf, width: CGFloat) -> some View {
         let open: (ShelfItem) -> Void = { item in openItem(item, shelfTitle: shelf.title) }
-        if index == 0 && shelf.title.caseInsensitiveCompare(Self.recentsTitle) == .orderedSame {
+        if settings.homeSpeedDial && HomeShelfLayout.isSpeedDial(shelf) {
+            HomeSpeedDialGrid(shelf: shelf, width: width, onOpen: open, onMenu: openMenu)
+        } else if HomeShelfLayout.isRecents(shelf) {
             RecentShelf(shelf: shelf, width: width, onOpen: open, onMenu: openMenu)
-        } else if index == 0 && !feed.recentlyPlayedLoading {
+        } else if index == 0 && (!feed.recentlyPlayedLoading || settings.hideRecents) {
             // The loading skeleton already owns the hero slot until Recents lands.
             HeroShelf(shelf: shelf, width: width, onOpen: open, onMenu: openMenu)
         } else {
@@ -156,7 +230,7 @@ struct HomeScreen: View {
     /// request), a page left to ask for, and one of the last three shelves on screen.
     private func loadMoreIfNearEnd() {
         guard !feed.loadingMore, feed.continuation != nil, let shelves = feed.state.value else { return }
-        guard shelves.suffix(3).contains(where: { onScreen.contains($0.feedKey) }) else { return }
+        guard visibleShelves(shelves).suffix(3).contains(where: { onScreen.contains($0.feedKey) }) else { return }
         let catalog = model.repository
         Task { await feed.loadMore(catalog) }
     }

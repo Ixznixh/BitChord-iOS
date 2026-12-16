@@ -30,6 +30,7 @@ protocol CollectionsService: AnyObject {
     func artistPage(_ browseId: String) async throws -> ArtistPage
     func allSongs(_ browseId: String) async throws -> [Song]
     func shelfItems(_ browseId: String) async throws -> [ShelfItem]
+    func playlistSuggestions(for songs: [Song]) async -> [Song]
     func playlistOwned(_ browseId: String) async throws -> Bool?
 
     func setSaved(playlistId: String, saved: Bool) async throws
@@ -71,6 +72,10 @@ protocol CollectionsService: AnyObject {
     func deleteDownloadedCollection(_ recordId: String)
     /// Whether any track this release asked the queue for is still queued or running.
     func releaseIsDownloading(_ browseId: String) -> Bool
+}
+
+extension CollectionsService {
+    func playlistSuggestions(for songs: [Song]) async -> [Song] { [] }
 }
 
 /// The app's service: the shared repository, the account manager and the download library.
@@ -118,6 +123,9 @@ final class LiveCollectionsService: CollectionsService {
     func artistPage(_ browseId: String) async throws -> ArtistPage { try await repository.artistPage(browseId: browseId) }
     func allSongs(_ browseId: String) async throws -> [Song] { try await repository.allSongs(browseId: browseId) }
     func shelfItems(_ browseId: String) async throws -> [ShelfItem] { try await repository.shelfItems(browseId: browseId) }
+    func playlistSuggestions(for songs: [Song]) async -> [Song] {
+        await repository.playlistSuggestions(for: songs)
+    }
     func playlistOwned(_ browseId: String) async throws -> Bool? { try await repository.playlistOwned(browseId: browseId) }
     func setSaved(playlistId: String, saved: Bool) async throws { try await repository.setSaved(playlistId: playlistId, saved: saved) }
     func setSubscribed(channelId: String, subscribed: Bool) async throws {

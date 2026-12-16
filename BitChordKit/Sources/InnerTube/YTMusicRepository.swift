@@ -52,7 +52,17 @@ public final class YTMusicRepository: Sendable {
     public func home() async throws -> HomeFeed {
         try await call("home") {
             let home = try await self.client.browse("FEmusic_home")
-            return HomeFeed(shelves: InnerTubeParser.parseHome(home), continuation: InnerTubeParser.continuationToken(home))
+            return HomeFeed(shelves: InnerTubeParser.parseHome(home), continuation: InnerTubeParser.continuationToken(home),
+                            chips: InnerTubeParser.parseHomeChips(home))
+        }
+    }
+
+    /// Server-selected Home category; no unrelated supplements are mixed into this feed.
+    public func home(params: String) async throws -> HomeFeed {
+        try await call("home:category") {
+            let page = try await self.client.browse("FEmusic_home", params: params)
+            return HomeFeed(shelves: InnerTubeParser.parseHome(page),
+                            continuation: InnerTubeParser.continuationToken(page))
         }
     }
 
@@ -671,6 +681,23 @@ public final class YTMusicRepository: Sendable {
 
     /// What YouTube Music would play on after `videoId`. Feeds AutoPlay; the seed track itself comes
     /// back first, so callers filter what they already have.
+    /// Fill a missing recommendation shelf from up to three playlist radio seeds.
+    public func playlistSuggestions(for playlist: [Song]) async -> [Song] {
+        var random = SystemRandomNumberGenerator()
+        let seeds = PlaylistSuggestions.seeds(playlist, using: &random)
+        var stations = [[Song]](repeating: [], count: seeds.count)
+        await withTaskGroup(of: (Int, [Song]).self) { group in
+            for (index, song) in seeds.enumerated() {
+                group.addTask { (index, (try? await self.radio(videoId: song.videoId)) ?? []) }
+            }
+            for await (index, songs) in group {
+                stations[index] = songs
+            }
+        }
+        guard !Task.isCancelled else { return [] }
+        return PlaylistSuggestions.merge(stations: stations, excluding: playlist)
+    }
+
     public func radio(videoId: String) async throws -> [Song] {
         try await call("radio:\(videoId)") { InnerTubeParser.parseWatchQueue(try await self.client.next(videoId: videoId)) }
     }

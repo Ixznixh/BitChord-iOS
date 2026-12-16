@@ -63,7 +63,7 @@ struct BrowseActionsSheet: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
         }
-        .presentationDragIndicator(.visible)
+        .liquidGlassSheet()
         .onDisappear { store.pageMenuContext = nil }
         .task(id: item.browseId) {
             await store.loadPlaylistsIfNeeded()
