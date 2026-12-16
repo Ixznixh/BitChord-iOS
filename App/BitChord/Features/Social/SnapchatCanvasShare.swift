@@ -1714,8 +1714,7 @@ struct SnapchatShareSheet: View {
             .padding(.horizontal, 20)
             .padding(.top, 24)
             .padding(.bottom, 20)
-            .presentationBackground { TintedSheetBackground(artwork: song.thumbnailUrl, palette: palette) }
-            .presentationDragIndicator(.visible)
+            .liquidGlassSheet()
             .tint(palette.accentColor)
             .fittedSheet()
             .sheet(isPresented: $showingActivitySheet) {

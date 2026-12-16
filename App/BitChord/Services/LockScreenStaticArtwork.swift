@@ -12,14 +12,13 @@ import UIKit
 /// native rounded-square Lock Screen card container (with no public API for static edge-to-edge
 /// 3:4 layout without providing a video asset under `MPNowPlayingInfoProperty3x4AnimatedArtwork`).
 /// Within that native square container:
-/// - Square / near-square covers (`0.90...1.10`) are delivered upright at full player resolution
+/// - Square covers are delivered upright at full player resolution
 ///   (up to `ArtworkSize.player` = 1200 px) with zero cropping, stretching, or border padding.
 /// - Non-square covers (e.g. `16:9` YouTube thumbnails) are placed uncropped and extended into
 ///   a static `1080x1080` Big-Player-style composition (`ArtworkMesh` + blurred extended backdrop
 ///   + natural lower-edge blend) so the original cover is never cropped or distorted.
 enum LockScreenStaticArtwork {
     static let nonSquareCanvasSide: CGFloat = 1080
-    static let squareTolerance: ClosedRange<CGFloat> = 0.90...1.10
 
     private static let preparedCache: NSCache<NSString, CGImageBox> = {
         let cache = NSCache<NSString, CGImageBox>()
@@ -48,9 +47,9 @@ enum LockScreenStaticArtwork {
             return nil
         }
         guard let cg = uprightCGImage(from: memory) else { return nil }
-        let aspect = CGFloat(cg.width) / CGFloat(max(cg.height, 1))
-        // Compose heavy CoreImage blur off the main actor unless already cached; square covers finish in O(1).
-        guard squareTolerance.contains(aspect) else { return nil }
+        // A rectangular cover needs the same asynchronous square composition as other non-square artwork.
+        // Only an already square image can take this fast path without losing the artwork at the edges.
+        guard cg.width == cg.height else { return nil }
         let ready = capResolution(cg, maxSide: ArtworkSize.player)
         preparedCache.setObject(CGImageBox(ready), forKey: cacheKey as NSString)
         return ready
@@ -118,7 +117,7 @@ enum LockScreenStaticArtwork {
     // MARK: - Big Player Static Square Composition
 
     /// Formats `image` into a static upright `CGImage` for `MPMediaItemArtwork`:
-    /// - Square/near-square covers are preserved uncropped and normalized to at most 1200 px.
+    /// - Square covers are preserved uncropped and normalized to at most 1200 px.
     /// - Non-square covers are placed uncropped over BitChord's blurred cover + `ArtworkMesh`
     ///   backdrop with soft lower-edge blending so iOS's 1:1 Lock Screen card never crops them.
     static func prepare(_ image: UIImage, seedKey: String) -> CGImage? {
@@ -126,11 +125,12 @@ enum LockScreenStaticArtwork {
               upright.width > 0, upright.height > 0 else {
             return nil
         }
-        let aspect = CGFloat(upright.width) / CGFloat(upright.height)
-        if squareTolerance.contains(aspect) {
+        if upright.width == upright.height {
             return capResolution(upright, maxSide: ArtworkSize.player)
         }
+        // If CoreImage cannot compose the backdrop, still publish the original static cover.
         return composeNonSquareFrame(from: upright, seedKey: seedKey, side: nonSquareCanvasSide)
+            ?? capResolution(upright, maxSide: ArtworkSize.player)
     }
 
     private static func composeNonSquareFrame(from source: CGImage, seedKey: String, side: CGFloat) -> CGImage? {
@@ -207,14 +207,14 @@ enum LockScreenStaticArtwork {
 
     // MARK: - Placement & Blending Helpers
 
-    private struct Placement {
+    struct Placement {
         let rect: CGRect
         let topFeather: CGFloat
         let bottomFeather: CGFloat
         let horizontalFeather: CGFloat
     }
 
-    private static func artworkRectAndFeather(sourceSize: CGSize, canvasSize: CGSize) -> Placement {
+    static func artworkRectAndFeather(sourceSize: CGSize, canvasSize: CGSize) -> Placement {
         let w = max(sourceSize.width, 1)
         let h = max(sourceSize.height, 1)
         let aspect = w / h
@@ -222,11 +222,14 @@ enum LockScreenStaticArtwork {
             // Wide landscape (e.g. 16:9): full width, uncropped, blended cleanly into top & lower mesh.
             let drawW = canvasSize.width
             let drawH = drawW / aspect
-            let midY = canvasSize.height * 0.54
+            // Keep the slight upper bias for wide covers, but never let nearly-square covers
+            // extend past the top of the canvas. Feather only into real background space.
+            let midY = min(canvasSize.height - drawH * 0.5, max(drawH * 0.5, canvasSize.height * 0.54))
+            let rect = CGRect(x: 0, y: midY - drawH * 0.5, width: drawW, height: drawH)
             return Placement(
-                rect: CGRect(x: 0, y: midY - drawH * 0.5, width: drawW, height: drawH),
-                topFeather: min(52, drawH * 0.14),
-                bottomFeather: min(115, drawH * 0.24),
+                rect: rect,
+                topFeather: min(52, drawH * 0.14, max(0, canvasSize.height - rect.maxY)),
+                bottomFeather: min(115, drawH * 0.24, max(0, rect.minY)),
                 horizontalFeather: 0
             )
         } else {

@@ -106,9 +106,7 @@ struct LyricsOffsetSheet: View {
         .padding(.top, 22)
         .padding(.bottom, 20)
         .frame(maxWidth: 640)
-        .environment(\.colorScheme, .dark)
-        .presentationDragIndicator(.visible)
-        .presentationBackground { PlayerDrawerBackground() }
+        .liquidGlassSheet(.playerDark)
         // A container: without this the identifier lands on every child and hides theirs.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("lyrics.offsetSheet")
