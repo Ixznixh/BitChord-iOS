@@ -197,9 +197,7 @@ public struct MegalobizProvider: LyricsProvider {
 
     static func parsePage(_ page: String) -> [LyricLine]? {
         guard let raw = lrcBody.firstMatch(in: page)?.groupValues[1] else { return nil }
-        let lrc = EnhancedLRC.decodeEntities(
-            LyricsRegex("<[^>]+>").replacing(in: LyricsRegex(#"<br[ \t\n\x0B\f\r]*/?>"#, caseInsensitive: true).replacing(in: raw, with: "\n"), with: "")
-        )
+        let lrc = LyricsRegex("<[^>]+>").replacing(in: LyricsRegex(#"<br[ \t\n\x0B\f\r]*/?>"#, caseInsensitive: true).replacing(in: raw, with: "\n"), with: "")
         let lines = LRCFormat.parse(lrc)
         return lines.contains(where: { !$0.text.kIsBlank }) ? lines : nil
     }

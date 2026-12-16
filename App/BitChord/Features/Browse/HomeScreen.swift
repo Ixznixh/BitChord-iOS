@@ -46,6 +46,7 @@ struct HomeScreen: View {
                         SignInBanner { model.router.present(.googleSignIn) }
                             .padding(.bottom, 8)
                     }
+                    if !feed.chips.isEmpty { categoryPicker }
                     // Each state gets a container of its own. The shell's version switched states
                     // inside one LazyVStack, skeletons as `ForEach(0..<4, id: \.self)` and shelves as
                     // `ForEach(…, id: \.offset)`: the same ids, so the lazy stack kept the skeleton
@@ -64,7 +65,7 @@ struct HomeScreen: View {
                         }
                         .transition(.opacity)
                     case .error(let message):
-                        BrowseMessage(message: message, actionTitle: L10n.retry) { reload() }
+                        BrowseMessage(message: message, actionTitle: L10n.retry) { selectCategory(feed.selectedChip) }
                         // The feed needs a connection; what's already on the device doesn't.
                         Button(DownloadsText.offlineBackup) { model.router.open(.offlineBackup) }
                             .buttonStyle(.borderedProminent)
@@ -111,6 +112,43 @@ struct HomeScreen: View {
         // A container: without this the screen identifier lands on every child and hides theirs.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.home")
+    }
+
+    private var categoryPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                categoryButton(L10n.showAll, chip: nil)
+                ForEach(feed.chips) { chip in
+                    categoryButton(chip.title, chip: chip)
+                }
+            }
+            .padding(.horizontal, BrowseMetrics.gutter)
+            .padding(.vertical, 8)
+        }
+        .accessibilityIdentifier("home.categories")
+    }
+
+    private func categoryButton(_ title: String, chip: HomeChip?) -> some View {
+        let selected = chip == feed.selectedChip
+        return Button {
+            guard !selected else { return }
+            selectCategory(chip)
+        } label: {
+            Text(title).font(.subheadline.weight(selected ? .semibold : .regular))
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .foregroundStyle(selected ? Color(uiColor: .systemBackground) : Color.primary)
+                .background(selected ? Color.primary : Color.secondary.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func selectCategory(_ chip: HomeChip?) {
+        let catalog = model.repository
+        let listener = model.accounts.listenerKey
+        let signedIn = model.accounts.isSignedIn
+        onScreen.removeAll()
+        Task { await feed.select(chip, catalog: catalog, listener: listener, signedIn: signedIn) }
     }
 
     private func shelfList(_ shelves: [HomeShelf], width: CGFloat) -> some View {

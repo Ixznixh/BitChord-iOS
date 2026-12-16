@@ -68,6 +68,7 @@ final class AppModel {
     let searchHistory: SearchHistory
     let router: AppRouter
     let player: PlayerController
+    @ObservationIgnored private(set) lazy var phoneConnect = PhoneConnectService(player: player)
     let accounts: YouTubeAccountManager
     let sourceRegistry: SourceRegistry
     /// Whether the app is on screen (ui/ForegroundState.kt): work that only feeds the screen
@@ -526,6 +527,7 @@ final class AppModel {
         let widgetObserver = WidgetSnapshotObserver(player: player)
         let observers: [PlaybackEventObserver] = [
             ScrobblingObserver(settings: settings),
+            ResonanceObserver(settings: .shared),
             DiscordPresenceObserver(
                 settings: settings,
                 speed: { [weak self] in self?.player.speed ?? 1 },

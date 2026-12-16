@@ -62,6 +62,20 @@ final class AlbumPlaylistPageTests: XCTestCase {
         XCTAssertFalse(service.calls.contains("more:t3"))
     }
 
+    func testMissingOwnedPlaylistSuggestionsUseTheFallbackButNotAnotherOwnersPlaylist() async {
+        let (store, service) = makeCollectionsStore()
+        let original = CollectionsFixtures.song("aaaaaaaaaaa", "A")
+        let suggestion = CollectionsFixtures.song("bbbbbbbbbbb", "B")
+        service.fallbackSuggestions = [original, suggestion]
+        service.songPages["VLPLowned"] = .init(songs: [original], continuation: nil, owned: true)
+        await store.openPage("VLPLowned", seed: nil, type: .playlist)
+        XCTAssertEqual(store.page("VLPLowned")?.suggestedSongs.map(\.videoId), ["bbbbbbbbbbb"])
+        service.songPages["VLPLother"] = .init(songs: [original], continuation: nil, owned: false)
+        await store.openPage("VLPLother", seed: nil, type: .playlist)
+        XCTAssertEqual(store.page("VLPLother")?.suggestedSongs, [])
+        XCTAssertEqual(service.calls.filter { $0 == "playlistSuggestions" }.count, 1)
+    }
+
     /// Saving to the library is optimistic and rolled back when YouTube refuses.
     func testSavingToTheLibraryIsOptimisticAndRolledBackOnRefusal() async {
         let (store, service) = makeCollectionsStore()

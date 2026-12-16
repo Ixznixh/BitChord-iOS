@@ -9,6 +9,27 @@ import XCTest
 /// the end nears, pull to refresh; a song card starts a one-off, a collection opens its page.
 @MainActor
 final class HomeFeedTests: XCTestCase {
+    func testCategoryFeedUsesItsOwnContinuationAndRestoresHome() async {
+        let catalog = ScriptedCatalog()
+        let chip = HomeChip(title: "Focus", params: "focus")
+        catalog.homeAnswer = { HomeFeed(shelves: [shelf("Home", ["a"])], continuation: "general", chips: [chip]) }
+        catalog.categoryAnswer = { params in
+            XCTAssertEqual(params, "focus")
+            return HomeFeed(shelves: [shelf("Focus", ["b"])], continuation: "filtered")
+        }
+        let feed = HomeFeedModel(supplementIds: [])
+        await feed.load(catalog, listener: "account", signedIn: true)
+        XCTAssertEqual(feed.chips, [chip])
+        await feed.select(chip, catalog: catalog, listener: "account", signedIn: true)
+        XCTAssertEqual(feed.selectedChip, chip)
+        XCTAssertEqual(feed.state.value?.map(\.title), ["Focus"])
+        XCTAssertEqual(feed.continuation, "filtered")
+        XCTAssertFalse(feed.recentlyPlayedLoading)
+        await feed.select(nil, catalog: catalog, listener: "account", signedIn: true)
+        XCTAssertNil(feed.selectedChip)
+        XCTAssertEqual(feed.continuation, "general")
+    }
+
     // MARK: - Against the real InnerTube client over recorded answers
 
     /// The regression for "Home stays on its skeletons forever": the model must reach .success

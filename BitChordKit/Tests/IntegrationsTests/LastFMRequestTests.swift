@@ -106,6 +106,23 @@ final class LastFMRequestTests: XCTestCase {
         XCTAssertEqual(fields["duration[0]"], "227")
     }
 
+    func testWebApprovalRetriesUnauthorizedTokenButNotBadKey() async throws {
+        let stub = URLProtocolStub()
+        stub.register(host: "ws.audioscrobbler.com", path: "/2.0/", method: "POST") { _ in
+            if stub.requests.count == 1 {
+                return .json(#"{"error":14,"message":"Token not approved"}"#, status: 403)
+            }
+            return .json(#"{"session":{"name":"user","key":"approved","subscriber":0}}"#)
+        }
+        let client = self.client(stub: stub, sessionKey: nil)
+        let signedIn = try await client.awaitSession(token: "TOKEN", pollInterval: .milliseconds(1), timeout: .seconds(2))
+        XCTAssertEqual(signedIn.sessionKey, "approved")
+        XCTAssertEqual(stub.requests.count, 2)
+        XCTAssertTrue(LastFMClient.isAwaitingApproval(LastFMError(code: 14, message: "")))
+        XCTAssertFalse(LastFMClient.isAwaitingApproval(LastFMError(code: 10, message: "")))
+        XCTAssertFalse(LastFMClient.isAwaitingApproval(CancellationError()))
+    }
+
     func testTokenAndSessionRoundTrip() async throws {
         let stub = URLProtocolStub()
         stub.register(host: "ws.audioscrobbler.com", path: "/2.0/", method: "POST") { request in

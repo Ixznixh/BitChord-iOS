@@ -54,6 +54,8 @@ jobs:
             TMP_STRINGS=$(mktemp -d)
             xcrun xcstringstool compile App/BitChord/Resources/Localizable.xcstrings --output-directory "$TMP_STRINGS"
             xcrun xcstringstool compile App/BitChord/Resources/V111.xcstrings --output-directory "$TMP_STRINGS"
+            xcrun xcstringstool compile App/BitChord/Resources/V111Languages.xcstrings --output-directory "$TMP_STRINGS"
+            xcrun xcstringstool compile App/BitChord/Resources/Resonance.xcstrings --output-directory "$TMP_STRINGS"
             rm -rf "$TMP_STRINGS"
           fi
 

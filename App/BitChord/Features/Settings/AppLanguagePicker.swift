@@ -34,6 +34,8 @@ struct AppLanguage: Hashable, Identifiable {
         AppLanguage(code: "th", name: { L10n.thai }),
         AppLanguage(code: "vi", name: { L10n.vietnamese }),
         AppLanguage(code: "ko", name: { L10n.korean }),
+        AppLanguage(code: "fa", name: { "فارسی" }),
+        AppLanguage(code: "sv", name: { "Svenska" }),
     ]
 
     /// The language the UI is in now: the in-app choice, else the first of the system's preferred

@@ -16,7 +16,7 @@ final class ReplayAggregationTests: XCTestCase {
         return (stats, dir)
     }
 
-    func testRanksByMinutesThenPlays() throws {
+    func testRanksByTimeAndPlays() throws {
         let (stats, _) = try makeStats()
         let at = replayUTCDate(2026, 8, 14, 17)
         stats.record(replaySong("slow", title: "Slow"), playedMs: 60_000, countsAsPlay: false, at: at)
@@ -29,6 +29,27 @@ final class ReplayAggregationTests: XCTestCase {
         XCTAssertFalse(summary.isEmpty)
         XCTAssertEqual(summary.since, "2026-08")
         XCTAssertEqual(summary.label, "August 2026")
+    }
+
+    func testRepeatedShortSongsCanOutrankLongerTracksAndPodcastsDoNotRank() throws {
+        let (stats, _) = try makeStats()
+        let at = replayUTCDate(2026, 8, 14, 17)
+        var long = replaySong("long", title: "Long")
+        long.albumName = "Live album"
+        stats.record(long, playedMs: 60 * 60_000, countsAsPlay: true, at: at)
+        let short = replaySong("short", title: "Short")
+        for _ in 0..<15 {
+            stats.record(short, playedMs: 160_000, countsAsPlay: true, at: at)
+        }
+        var episode = replaySong("episode", title: "Episode")
+        episode.albumName = nil
+        episode.albumId = nil
+        stats.record(episode, playedMs: 70 * 60_000, countsAsPlay: true, at: at)
+        let summary = stats.summary(for: .thisMonth, today: at)
+        XCTAssertEqual(summary.songs.map(\.song.videoId), ["short", "long"])
+        XCTAssertEqual(summary.totalPlays, 16)
+        XCTAssertEqual(summary.distinctSongs, 2)
+        XCTAssertEqual(summary.totalMs, 170 * 60_000)
     }
 
     func testEmptyWhenNothingRecorded() throws {

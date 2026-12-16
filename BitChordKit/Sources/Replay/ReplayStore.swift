@@ -19,11 +19,13 @@ public struct ReplayTrackEntry: Codable, Hashable, Sendable {
     public var ms: Int64
     public var plays: Int
     public var last: Int64
+    /// Explicit upstream podcast marker, optional in older backups.
+    public var podcast: Bool
 
     public init(
         id: String, title: String = "", artist: String = "",
         album: String? = nil, albumId: String? = nil, artistId: String? = nil, art: String? = nil,
-        ms: Int64 = 0, plays: Int = 0, last: Int64 = 0
+        ms: Int64 = 0, plays: Int = 0, last: Int64 = 0, podcast: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -35,6 +37,7 @@ public struct ReplayTrackEntry: Codable, Hashable, Sendable {
         self.ms = ms
         self.plays = plays
         self.last = last
+        self.podcast = podcast
     }
 
     public init(from decoder: Decoder) throws {
@@ -49,6 +52,15 @@ public struct ReplayTrackEntry: Codable, Hashable, Sendable {
         ms = try c.decodeIfPresent(Int64.self, forKey: .ms) ?? 0
         plays = try c.decodeIfPresent(Int.self, forKey: .plays) ?? 0
         last = try c.decodeIfPresent(Int64.self, forKey: .last) ?? 0
+        podcast = try c.decodeIfPresent(Bool.self, forKey: .podcast) ?? false
+    }
+
+    /// The v1.11 heuristic for older data without a podcast flag: at least 20 minutes
+    /// per counted listen, with no album. Long album tracks are still music.
+    public var countsAsPodcast: Bool {
+        if podcast { return true }
+        guard album == nil, albumId == nil else { return false }
+        return ms / Int64(max(plays, 1)) >= 20 * 60_000
     }
 
     /// Folds `other` into this entry. Missing metadata fills in from whoever has it; totals add.
@@ -56,6 +68,7 @@ public struct ReplayTrackEntry: Codable, Hashable, Sendable {
         ms += other.ms
         plays += other.plays
         last = max(last, other.last)
+        podcast = podcast || other.podcast
         if album == nil { album = other.album }
         if albumId == nil { albumId = other.albumId }
         if artistId == nil { artistId = other.artistId }

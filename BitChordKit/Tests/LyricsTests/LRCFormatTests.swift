@@ -5,6 +5,19 @@ import XCTest
 final class LRCParsingTests: XCTestCase {
     private func words(_ lines: [LyricLine]) -> [String] { lines.sung.map(\.text) }
 
+    func testDuetVoicesAndEscapedWordTimings() {
+        let lines = LRCFormat.parse("[00:01.00]v1: <00:01.00>Rock &amp; <00:01.50>roll<00:02.00>\n[00:03.00]V2: Second voice").sung
+        XCTAssertEqual(lines.map(\.text), ["Rock & roll", "Second voice"])
+        XCTAssertEqual(lines.map(\.alignment), [.start, .end])
+        XCTAssertEqual(lines.first?.words.first?.text, "Rock &")
+    }
+
+    func testRepeatedTimestampsAndSingleEntityDecoding() {
+        let lines = LRCFormat.parse("[00:01.00][00:04.00]A &amp;amp; B").sung
+        XCTAssertEqual(lines.map(\.timeMs), [1000, 4000])
+        XCTAssertEqual(lines.map(\.text), ["A &amp; B", "A &amp; B"])
+    }
+
     func testParsesCentisecondStamps() {
         let lines = LRCFormat.parse("[00:32.07] first line\n[01:05.50] second line").sung
         XCTAssertEqual(lines.count, 2)

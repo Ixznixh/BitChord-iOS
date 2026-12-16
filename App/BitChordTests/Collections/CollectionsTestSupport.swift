@@ -22,6 +22,7 @@ final class FakeCollectionsService: CollectionsService {
     var listenerKey: String? = "listener-1"
     var accountName = "Test Listener"
     var failWrites = false
+    var fallbackSuggestions: [Song] = []
     /// Playlists whose add is refused, leaving the rest of the batch alone.
     var addFailures: Set<String> = []
 
@@ -101,6 +102,11 @@ final class FakeCollectionsService: CollectionsService {
         waits.forEach { $0.resume() }
     }
     func history() async throws -> [Song] { calls.append("history"); return historySongs }
+
+    func playlistSuggestions(for songs: [Song]) async -> [Song] {
+        calls.append("playlistSuggestions")
+        return fallbackSuggestions
+    }
 
     func browseSongs(_ browseId: String) async throws -> YTMusicRepository.SongPage {
         calls.append("browse:\(browseId)")

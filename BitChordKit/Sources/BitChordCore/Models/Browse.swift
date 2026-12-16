@@ -166,14 +166,29 @@ public struct HomeShelf: Codable, Hashable, Sendable {
     }
 }
 
+/// A server-provided category chip. Its opaque params are only sent back to Home.
+public struct HomeChip: Codable, Hashable, Sendable, Identifiable {
+    public var title: String
+    public var params: String
+    public var id: String { params }
+
+    public init(title: String, params: String) {
+        self.title = title
+        self.params = params
+    }
+}
+
 /// A page of the Home feed, plus the token for the next one (nil once exhausted).
 public struct HomeFeed: Codable, Hashable, Sendable {
     public var shelves: [HomeShelf]
     public var continuation: String?
 
-    public init(shelves: [HomeShelf], continuation: String?) {
+    public var chips: [HomeChip]?
+
+    public init(shelves: [HomeShelf], continuation: String?, chips: [HomeChip]? = nil) {
         self.shelves = shelves
         self.continuation = continuation
+        self.chips = chips
     }
 }
 

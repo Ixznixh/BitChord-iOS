@@ -27,6 +27,8 @@ final class HomeFeedModel {
     /// listener's shelves are never filed under another's. Signing out drops them all.
     private var snapshots: [String: [HomeShelf]] = [:]
 
+    private(set) var chips: [HomeChip] = []
+    private(set) var selectedChip: HomeChip?
     private(set) var continuation: String?
     private var pagingMore = false
     private var pendingShelves = 0
@@ -46,9 +48,12 @@ final class HomeFeedModel {
     func load(_ catalog: BrowseCatalog, listener: String?, signedIn: Bool) async {
         if listener == nil {
             snapshots.removeAll()
-        } else if case .some(.some(let leaving)) = loadedFor, leaving != listener, let shelves = state.value {
+        } else if case .some(.some(let leaving)) = loadedFor, leaving != listener, selectedChip == nil, let shelves = state.value {
             snapshots[leaving] = shelves
         }
+        if loadedFor != .some(listener) { chips = [] }
+        selectedChip = nil
+        refreshing = false
         generation += 1
         let mine = generation
         loadedFor = .some(listener)
@@ -69,6 +74,7 @@ final class HomeFeedModel {
                 do {
                     let feed = try await catalog.home()
                     guard self.generation == mine else { return }
+                    self.chips = feed.chips ?? []
                     self.continuation = feed.continuation
                     self.publish(feed.shelves)
                 } catch {
@@ -103,6 +109,36 @@ final class HomeFeedModel {
         }
     }
 
+    /// Category responses have a different continuation and must not mix with the general Home
+    /// feed or with another account. Keep the chips from the unfiltered response.
+    func select(_ chip: HomeChip?, catalog: BrowseCatalog, listener: String?, signedIn: Bool) async {
+        guard let chip else {
+            await load(catalog, listener: listener, signedIn: signedIn)
+            return
+        }
+        guard loadedFor == .some(listener), chips.contains(chip) else { return }
+        generation += 1
+        let mine = generation
+        selectedChip = chip
+        refreshing = false
+        pagingMore = false
+        pendingShelves = 1
+        recentlyPlayedLoading = false
+        seenTitles.removeAll()
+        continuation = nil
+        state = .loading
+        defer { shelfRequestSettled(mine) }
+        do {
+            let feed = try await catalog.home(params: chip.params)
+            guard generation == mine, loadedFor == .some(listener) else { return }
+            continuation = feed.continuation
+            state = .success(feed.shelves.filter { seenTitles.insert($0.feedKey).inserted })
+        } catch {
+            guard generation == mine, loadedFor == .some(listener) else { return }
+            state = .error(BrowseErrorText.friendly(error))
+        }
+    }
+
     /// Pull to refresh: re-fetches the core feed (and Recents) without blanking the page.
     ///
     /// The fetch runs in a task of its own, as Android's runs in `viewModelScope`. SwiftUI cancels
@@ -113,15 +149,20 @@ final class HomeFeedModel {
     }
 
     private func fetchRefresh(_ catalog: BrowseCatalog, listener: String?, signedIn: Bool) async {
+        if let selectedChip {
+            await select(selectedChip, catalog: catalog, listener: listener, signedIn: signedIn)
+            return
+        }
         guard !refreshing else { return }
         refreshing = true
         defer { refreshing = false }
         let mine = generation
         async let recentFetch: HomeShelf?? = signedIn ? (try? await catalog.homeRecentlyPlayed()) : nil
         if let feed = try? await catalog.home(), generation == mine, loadedFor == .some(listener) {
+            chips = feed.chips ?? []
             continuation = feed.continuation
             seenTitles.removeAll()
-            let shelves = feed.shelves.filter { seenTitles.insert($0.title.lowercased()).inserted }
+            let shelves = feed.shelves.filter { seenTitles.insert($0.feedKey).inserted }
             if !shelves.isEmpty { state = .success(shelves) }
         }
         if let recentAnswer = await recentFetch, let recent = recentAnswer, generation == mine, loadedFor == .some(listener) {
@@ -137,7 +178,7 @@ final class HomeFeedModel {
         pagingMore = true
         defer { if generation == mine { pagingMore = false } }
         guard let feed = try? await catalog.moreHome(token: token), generation == mine else { return }
-        let added = feed.shelves.filter { seenTitles.insert($0.title.lowercased()).inserted }
+        let added = feed.shelves.filter { seenTitles.insert($0.feedKey).inserted }
         // A page with nothing new means the feed has looped back on itself rather than run dry
         // with a token still attached: treat it as exhausted so scrolling can't spin here.
         continuation = added.isEmpty ? nil : feed.continuation

@@ -86,6 +86,14 @@ struct AccountScreen: View {
                 }
             }
 
+            SettingsGroup {
+                NavigationLink {
+                    PhoneConnectSettingsScreen(service: model.phoneConnect)
+                } label: {
+                    Label("BitChord Connect", systemImage: "desktopcomputer")
+                }
+            }
+
             SettingsGroup(header: L10n.richPresence, footer: L10n.richPresenceFooter) {
                 SettingsRow(symbol: AppSymbol.discord, title: L10n.discord,
                             subtitle: AccountScrobbling.discordSubtitle(settings)) {
@@ -95,6 +103,13 @@ struct AccountScreen: View {
 
             if AppSettings.scrobblingAvailable {
                 scrobblingGroups
+                SettingsGroup {
+                    NavigationLink {
+                        ResonanceSettingsScreen()
+                    } label: {
+                        Label("Resonance", systemImage: "waveform.path")
+                    }
+                }
             } else {
                 // Left in place rather than dropped (as on Android): a section that vanishes reads
                 // as a feature that never existed, and this one is coming back.
@@ -111,8 +126,7 @@ struct AccountScreen: View {
         .accountAlert($alert) { which in
             switch which {
             case .lastfmLogin:
-                LastfmLoginAlert(onDismiss: closeAlert,
-                                 signIn: AccountScrobbling.liveLastfmSignIn(settings: settings))
+                LastfmBrowserLoginAlert(onDismiss: closeAlert)
             default:
                 ListenBrainzTokenAlert(onDismiss: closeAlert)
             }

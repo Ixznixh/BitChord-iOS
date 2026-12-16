@@ -497,6 +497,8 @@ final class CollectionsStore {
 
         var loaded = DetailPage(browseId: browseId, title: title, subtitle: subtitle, thumbnailUrl: thumbnail, songs: .loading, type: type)
         var more: String?
+        let pageListener = service.listenerKey
+        var canSuggest = false
         if let downloaded = service.downloadedPlaylistSongs(browseId) {
             loaded.songs = downloaded.isEmpty ? .error(L10n.downloadedPlaylistEmpty) : .success(downloaded)
         } else if type == .artist {
@@ -520,6 +522,8 @@ final class CollectionsStore {
                 let listener = service.listenerKey
                 let first = try await service.browseSongs(browseId)
                 if let owned = first.owned { setPlaylistOwned(browseId, owned, askedBy: listener) }
+                canSuggest = type == .playlist && first.owned == true && service.isSignedIn
+
                 if let header = first.header {
                     if title.isEmpty { loaded.title = header.title }
                     // Album cards often carry only the artist; the header adds the year.
@@ -548,6 +552,17 @@ final class CollectionsStore {
         guard pageGeneration[browseId] == generation else { return }
         pages[browseId] = loaded
         if let more { await fillIn(browseId, token: more, generation: generation) }
+        guard canSuggest, !Task.isCancelled, pageListener == service.listenerKey,
+              pageGeneration[browseId] == generation, let page = pages[browseId],
+              page.suggestedSongs.isEmpty, let songs = page.songs.value, !songs.isEmpty else { return }
+        let suggestions = await service.playlistSuggestions(for: songs)
+        guard !Task.isCancelled, pageListener == service.listenerKey,
+              pageGeneration[browseId] == generation, let current = pages[browseId],
+              current.suggestedSongs.isEmpty, let currentSongs = current.songs.value else { return }
+        // A user can add songs while the radio response is in flight.
+        updatePage(browseId) {
+            $0.suggestedSongs = PlaylistSuggestions.merge(stations: [suggestions], excluding: currentSongs)
+        }
     }
 
     /// Follows a page's continuations, appending each to what is already on screen; stops when the

@@ -5,7 +5,7 @@ import Foundation
 enum L10n {
     /// Looks a key up in the app's string catalog, honouring the in-app language override.
     static func tr(_ key: String) -> String {
-        NSLocalizedString(key, tableName: "Localizable", bundle: LanguageBundle.current, comment: "")
+        LanguageBundle.localizedString(key, table: "Localizable")
     }
 
     /// About the album
@@ -2161,7 +2161,7 @@ enum L10n {
 
     // Android v1.11 settings and Home.
     private static func v111(_ key: String) -> String {
-        NSLocalizedString(key, tableName: "V111", bundle: LanguageBundle.current, comment: "")
+        LanguageBundle.localizedString(key, table: "V111")
     }
     static var hapticFeedback: String { v111("haptic_feedback") }
     static var hideRecents: String { v111("hide_recents") }

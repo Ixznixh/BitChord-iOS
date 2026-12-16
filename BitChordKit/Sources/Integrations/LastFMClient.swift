@@ -205,6 +205,36 @@ public actor LastFMClient {
         return LastFMSessionInfo(username: auth.session.name, sessionKey: auth.session.key)
     }
 
+    /// Browser approval may take several minutes while the user switches apps.
+    /// Only known transient service errors and transport failures are retried.
+    public func awaitSession(token: String, pollInterval: Duration = .milliseconds(2500),
+                             timeout: Duration = .seconds(600)) async throws -> LastFMSessionInfo {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        while clock.now < deadline {
+            try Task.checkCancellation()
+            do {
+                let info = try await fetchSession(token: token)
+                try Task.checkCancellation()
+                return info
+            } catch {
+                try Task.checkCancellation()
+                guard Self.isAwaitingApproval(error) else { throw error }
+            }
+            if clock.now.advanced(by: pollInterval) >= deadline { break }
+            try await Task.sleep(for: pollInterval)
+        }
+        throw LastFMError(code: 15, message: "Sign-in timed out")
+    }
+
+    nonisolated public static func isAwaitingApproval(_ error: Error) -> Bool {
+        if let api = error as? LastFMError {
+            return [8, 11, 14, 16, 429].contains(api.code) || (500...599).contains(api.code)
+        }
+        guard let network = error as? URLError else { return false }
+        return network.code != .cancelled
+    }
+
     /// `auth.getMobileSession` — username/password login.
     public func fetchMobileSession(username: String, password: String) async throws -> LastFMSessionInfo {
         guard configuration.isConfigured else { throw LastFMError.missingCredentials }
