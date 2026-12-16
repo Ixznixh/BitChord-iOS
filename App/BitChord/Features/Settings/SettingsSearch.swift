@@ -54,6 +54,7 @@ enum SettingsRowID: String, CaseIterable, Hashable {
     case theme, reduceAnimation, reduceDynamicBlur, fullScreenCoverArt, legacyMeshGradient,
          animatedCoverArt, animatedCoverCellular, spotifyCanvas, syncedLyrics, lyricsBlur,
          lyricsSources, translationLanguage
+    case hapticFeedbackEnabled, keepScreenOn, hidePlayerHandle, homeSpeedDial, hideRecents, hideTopPicks, hideHomeMoods
     // Storage
     case songCacheLimit, clearSongCache, clearImageCache
     // Your data
@@ -134,6 +135,7 @@ enum SettingsCatalog {
             row(.reduceDynamicBlur, L10n.reduceDynamicBlur, "blur", "performance"),
             row(.fullScreenCoverArt, L10n.fullScreenCoverArt, "artwork", "player"),
             row(.legacyMeshGradient, L10n.legacyMeshGradient, "background", "player"),
+            row(.hapticFeedbackEnabled, L10n.hapticFeedback, "haptic", "vibration", "touch"),
             // Carries the keywords of the rows that only appear once it is on, so searching
             // "spotify" with animated covers off turns up the switch that brings that row back.
             row(.animatedCoverArt, L10n.animatedCoverArt, "canvas", "video", "spotify"),
@@ -190,6 +192,12 @@ enum SettingsCatalog {
                 row(.hideVolumeBar, L10n.hideVolumeBar, "volume", "player"),
                 row(.showQueueHistory, L10n.showQueueHistory, "player", "queue", "history", "previously played"),
                 row(.hideSongStatus, L10n.hideSongStatus, "player", "playing from", "played by"),
+                row(.keepScreenOn, L10n.keepScreenOn, "player", "awake", "display", "timeout"),
+                row(.hidePlayerHandle, L10n.hidePlayerHandle, "player", "grabber", "handle"),
+                row(.homeSpeedDial, L10n.speedDial, "home", "listen again", "grid"),
+                row(.hideRecents, L10n.hideRecents, "home", "recently played"),
+                row(.hideTopPicks, L10n.hideTopPicks, "home", "recommendations"),
+                row(.hideHomeMoods, L10n.hideHomeMoods, "home", "moods"),
             ]),
             SettingsGroupSpec(id: "language", header: L10n.language, rows: [
                 row(.appLanguage, L10n.appLanguage, "locale", "translate"),

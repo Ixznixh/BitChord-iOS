@@ -25,6 +25,7 @@ extension PlaybackOrigin {
 struct PlayerTopStrip: View {
     var caption: String?
     var captionVisible = true
+    var handleVisible = true
     var onCaption: () -> Void
     var onClose: () -> Void
 
@@ -35,6 +36,7 @@ struct PlayerTopStrip: View {
                     .fill(Color.white.opacity(0.7))
                     .frame(width: 38, height: 5)
                     .shadow(color: .black.opacity(0.25), radius: 2)
+                    .opacity(handleVisible ? 1 : 0)
                     .frame(width: 88, height: 18)
                     .contentShape(Rectangle())
             }

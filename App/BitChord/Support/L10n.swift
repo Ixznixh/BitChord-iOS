@@ -2158,4 +2158,25 @@ enum L10n {
     static var snapchatNotInstalled: String { tr("snapchat_not_installed") }
     /// Share Sheet
     static var openShareSheet: String { tr("open_share_sheet") }
+
+    // Android v1.11 settings and Home.
+    private static func v111(_ key: String) -> String {
+        NSLocalizedString(key, tableName: "V111", bundle: LanguageBundle.current, comment: "")
+    }
+    static var hapticFeedback: String { v111("haptic_feedback") }
+    static var hideRecents: String { v111("hide_recents") }
+    static var hideTopPicks: String { v111("hide_top_picks") }
+    static var speedDial: String { v111("speed_dial") }
+    static var speedDialSubtitle: String { v111("speed_dial_subtitle") }
+    static var hideHomeMoods: String { v111("hide_home_moods") }
+    static var customizeHome: String { v111("customize_home") }
+    static var customizeHomeSubtitle: String { v111("customize_home_subtitle") }
+    static var hidePlayerHandle: String { v111("hide_player_handle") }
+    static var hidePlayerHandleSubtitle: String { v111("hide_player_handle_subtitle") }
+    static var keepScreenOn: String { v111("keep_screen_on") }
+    static var keepScreenOnSubtitle: String { v111("keep_screen_on_subtitle") }
+    static func spotifyImportPartial(_ confirmed: Int, _ requested: Int) -> String {
+        String(format: v111("spotify_import_partial"), locale: LanguageBundle.locale, confirmed, requested)
+    }
+    static var spotifyImportAccountChanged: String { v111("spotify_import_account_changed") }
 }

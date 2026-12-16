@@ -343,6 +343,34 @@ public final class AppSettings {
         didSet { write(.lastPlayerScreen, lastPlayerScreen.rawValue) }
     }
 
+    public var hapticFeedbackEnabled: Bool = true {
+        didSet { write(.hapticFeedbackEnabled, hapticFeedbackEnabled) }
+    }
+
+    public var keepScreenOn: Bool = false {
+        didSet { write(.keepScreenOn, keepScreenOn) }
+    }
+
+    public var hidePlayerHandle: Bool = false {
+        didSet { write(.hidePlayerHandle, hidePlayerHandle) }
+    }
+
+    public var homeSpeedDial: Bool = false {
+        didSet { write(.homeSpeedDial, homeSpeedDial) }
+    }
+
+    public var hideRecents: Bool = false {
+        didSet { write(.hideRecents, hideRecents) }
+    }
+
+    public var hideTopPicks: Bool = false {
+        didSet { write(.hideTopPicks, hideTopPicks) }
+    }
+
+    public var hideHomeMoods: Bool = false {
+        didSet { write(.hideHomeMoods, hideHomeMoods) }
+    }
+
     // MARK: Canvas
 
     /// A looping video behind the cover when one is published for the track.
@@ -947,6 +975,13 @@ public final class AppSettings {
         keepDiagnosticLog = readBool(.keepDiagnosticLog, default: true)
         reduceAnimation = readBool(.reduceAnimation, default: false)
         reduceDynamicBlur = readBool(.reduceDynamicBlur, default: false)
+        hapticFeedbackEnabled = readBool(.hapticFeedbackEnabled, default: true)
+        keepScreenOn = readBool(.keepScreenOn, default: false)
+        hidePlayerHandle = readBool(.hidePlayerHandle, default: false)
+        homeSpeedDial = readBool(.homeSpeedDial, default: false)
+        hideRecents = readBool(.hideRecents, default: false)
+        hideTopPicks = readBool(.hideTopPicks, default: false)
+        hideHomeMoods = readBool(.hideHomeMoods, default: false)
         hideVolumeBar = readBool(.hideVolumeBar, default: false)
         showQueueHistory = readBool(.showQueueHistory, default: false)
         hideSongStatus = readBool(.hideSongStatus, default: false)

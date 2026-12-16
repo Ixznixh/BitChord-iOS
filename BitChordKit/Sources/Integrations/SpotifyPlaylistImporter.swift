@@ -50,7 +50,8 @@ public enum SpotifyPlaylistImporter {
         }
         guard let url = URL(string: trimmed),
               let host = url.host?.lowercased(),
-              host.contains("spotify.com")
+              url.scheme?.lowercased() == "https",
+              host == "open.spotify.com"
         else { return nil }
         let parts = url.pathComponents.filter { $0 != "/" }
         guard let idx = parts.firstIndex(of: "playlist"), idx + 1 < parts.count else { return nil }

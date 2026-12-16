@@ -46,7 +46,7 @@ struct EqualizerScreen: View {
                     .labelsHidden()
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
-                    .sensoryFeedback(.selection, trigger: settings.equalizerMode)
+                    .onChange(of: settings.equalizerMode) { Haptics.shared.play(.select) }
                 }
 
                 switch settings.equalizerMode {

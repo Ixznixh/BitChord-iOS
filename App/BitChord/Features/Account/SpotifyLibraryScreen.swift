@@ -219,7 +219,10 @@ struct SpotifyPlaylistDetailSheet: View {
 
     @State private var tracks: [SpotifyLibraryTrack] = []
     @State private var isLoadingTracks = true
+    @State private var tracksLoaded = false
     @State private var isImporting = false
+    @State private var isWriting = false
+    @State private var importWritten = false
     @State private var statusMessage: String?
     @State private var unmatchedCount = 0
     @State private var importTask: Task<Void, Never>?
@@ -284,27 +287,31 @@ struct SpotifyPlaylistDetailSheet: View {
                         importTask?.cancel()
                         dismiss()
                     }
+                    .disabled(isWriting)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.spotifyImportButton) {
                         importTask = Task { await runImport() }
                     }
-                    .disabled(isImporting || tracks.isEmpty)
+                    .disabled(isImporting || !tracksLoaded || importWritten || tracks.isEmpty)
                 }
             }
             .task {
                 await loadTracks()
             }
         }
+        .interactiveDismissDisabled(isWriting)
     }
 
     @MainActor
     private func loadTracks() async {
         isLoadingTracks = true
+        tracksLoaded = false
         do {
             tracks = try await model.spotifyLibrary.tracks(playlistId: playlist.id) { partial in
                 await MainActor.run { self.tracks = partial }
             }
+            tracksLoaded = !Task.isCancelled
         } catch {
             if !Task.isCancelled {
                 statusMessage = error.localizedDescription
@@ -315,6 +322,7 @@ struct SpotifyPlaylistDetailSheet: View {
 
     @MainActor
     private func runImport() async {
+        let listener = service.listenerKey
         isImporting = true
         unmatchedCount = 0
         var seenVideoIds = Set<String>()
@@ -343,12 +351,17 @@ struct SpotifyPlaylistDetailSheet: View {
             return
         }
 
+        isWriting = true
+        defer { isWriting = false }
         do {
-            _ = try await service.createPlaylist(title: playlist.name, privacy: .private, videoIds: matchedIds)
+            let outcome = try await SpotifyImportWriter.write(title: playlist.name, ids: matchedIds,
+                                                               service: service, listener: listener)
+            importWritten = true
             unmatchedCount = missed
-            statusMessage = L10n.spotifyImportDone(playlist.name)
+            statusMessage = outcome.complete ? L10n.spotifyImportDone(playlist.name)
+                : L10n.spotifyImportPartial(outcome.confirmedCount, outcome.requestedCount)
             await CollectionsStore.shared(for: model).refreshLibrary()
-            if missed == 0 { dismiss() }
+            if missed == 0 && outcome.complete { dismiss() }
         } catch {
             statusMessage = L10n.spotifyImportFailed(error.localizedDescription)
         }

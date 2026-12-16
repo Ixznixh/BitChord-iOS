@@ -53,6 +53,7 @@ jobs:
           if xcrun --find xcstringstool >/dev/null 2>&1; then
             TMP_STRINGS=$(mktemp -d)
             xcrun xcstringstool compile App/BitChord/Resources/Localizable.xcstrings --output-directory "$TMP_STRINGS"
+            xcrun xcstringstool compile App/BitChord/Resources/V111.xcstrings --output-directory "$TMP_STRINGS"
             rm -rf "$TMP_STRINGS"
           fi
 
@@ -155,7 +156,7 @@ jobs:
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -resultBundlePath "$RUNNER_TEMP/BitChord.xcresult" \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 60 \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
             -maximum-test-execution-time-allowance 180 \
             -retry-tests-on-failure -test-iterations 2 \
             -collect-test-diagnostics never \

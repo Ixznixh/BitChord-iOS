@@ -309,7 +309,7 @@ struct AccountSwitchRow: View {
             Toggle(title, isOn: $isOn)
                 .labelsHidden()
                 .tint(Color.accentColor)
-                .sensoryFeedback(.selection, trigger: isOn)
+                .onChange(of: isOn) { Haptics.shared.play(.select) }
         }
         .frame(minHeight: 28)
     }

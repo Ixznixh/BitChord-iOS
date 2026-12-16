@@ -14,6 +14,8 @@ final class SpotifyPlaylistImporterTests: XCTestCase {
         )
         XCTAssertNil(SpotifyPlaylistImporter.parsePlaylistID(from: "https://example.com/playlist/123"))
         XCTAssertNil(SpotifyPlaylistImporter.parsePlaylistID(from: "not a link"))
+        XCTAssertNil(SpotifyPlaylistImporter.parsePlaylistID(from: "https://open.spotify.com.evil.example/playlist/123"))
+        XCTAssertNil(SpotifyPlaylistImporter.parsePlaylistID(from: "http://open.spotify.com/playlist/123"))
     }
 
     func testParsesEmbedHTMLNextDataTracks() throws {
