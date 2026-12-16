@@ -1,9 +1,10 @@
 # Builds the BitChord scheme once, then runs its test plan (App/BitChord.xctestplan:
-# BitChordTests and every BitChordKit test target) on an iPhone 16 simulator.
+# BitChordTests and every BitChordKit test target) on an iPhone 17 simulator.
 #
 # One job does both. The standard macOS runner has 3 cores, so the build dominates; splitting
 # the tests across jobs would add a runner start, an artifact download and a simulator boot per
-# job for a few minutes of tests each. A cold run should fit well inside timeout-minutes below.
+# job for a few minutes of tests each. The job budget includes slow simulator boots, compilation, a targeted PR gate,
+# and the full test plan.
 name: Tests
 
 on:
@@ -13,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       only_testing:
-        description: 'Optional -only-testing target (e.g. BitChordTests/Class/testMethod)'
+        description: 'Optional comma-separated -only-testing targets (e.g. BitChordTests/Class/testMethod)'
         required: false
         default: ''
         type: string
@@ -38,7 +39,7 @@ jobs:
   test:
     name: Build and test
     runs-on: macos-26-intel
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -138,7 +139,28 @@ jobs:
           fi
           echo "build-for-testing succeeded."
 
-      # Each test may take 60 s (180 s at most); a failed test is retried once.
+      # Run the previously failing suites first on PRs, reusing the same compiled tests.
+      # If a regression persists after the existing retry policy, stop before the long full run.
+      - name: Targeted playback and login regression
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          XCTESTRUN=$(find .derived-ci/Build/Products -maxdepth 1 -name 'BitChord_BitChord_*.xctestrun' | head -1)
+          test -n "$XCTESTRUN"
+          xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -resultBundlePath "$RUNNER_TEMP/TargetedRegression.xcresult" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+            -maximum-test-execution-time-allowance 180 \
+            -retry-tests-on-failure -test-iterations 2 \
+            -collect-test-diagnostics never \
+            -only-testing:BitChordTests/QualityUpgradeWiringTests \
+            -only-testing:BitChordTests/SignInResumeTests \
+            -only-testing:BitChordTests/VersionSwitchWiringTests \
+            -only-testing:PlaybackTests/PlaybackSpeedTests \
+            2>&1 | tee "$RUNNER_TEMP/targeted.log" | xcbeautify --is-ci --renderer github-actions
+
+      # Each test may take 180 s; a failed test is retried once.
       - name: Test
         env:
           ONLY_TESTING: ${{ inputs.only_testing }}
@@ -179,5 +201,6 @@ jobs:
             ${{ runner.temp }}/*.xcresult
             ${{ runner.temp }}/build.log
             ${{ runner.temp }}/test.log
+            ${{ runner.temp }}/targeted.log
           if-no-files-found: ignore
           retention-days: 7
