@@ -398,14 +398,13 @@ extension HomeFeedTests {
     /// top. HomeScreen.kt only pages while one of the last three shelves is on screen.
     ///
     /// The recorded first page is short (four shelves, the tail on screen), so it legitimately
-    /// Home asks for page two at most once while the reader stays at the top (0 if `SmartDJShelf`
-    /// already pushes page one's tail below the fold, 1 if it lands on screen and page two
-    /// pushes the tail below the fold): no further request may follow while the tail is off screen.
+    /// asks for page two once. That page adds two shelves and pushes the tail below the fold: no
+    /// further request may follow while the reader stays at the top.
     func testHomeDoesNotPageWhileTheTailIsOffScreen() async throws {
         let app = makeBrowseTestApp()
-        await host(HomeScreen(), app: app, timeout: 2) { Self.continuationRequests() > 0 }
-        // Let any initial page settle: the count must hold still for a stretch long enough that a
-        // further request, if Home still walked the chain, would have shown up.
+        await host(HomeScreen(), app: app, timeout: 5) { Self.continuationRequests() > 0 }
+        // Let page two land and the page settle: the count must hold still for a stretch long
+        // enough that a further request, if Home still walked the chain, would have shown up.
         var seen = Self.continuationRequests()
         var quietSince = Date()
         let giveUp = Date().addingTimeInterval(20)
@@ -414,7 +413,7 @@ extension HomeFeedTests {
             let now = Self.continuationRequests()
             if now != seen { seen = now; quietSince = Date() }
         }
-        XCTAssertLessThanOrEqual(Self.continuationRequests(), 1, InnerTubeStub.requests.joined(separator: "\n"))
+        XCTAssertEqual(Self.continuationRequests(), 1, InnerTubeStub.requests.joined(separator: "\n"))
     }
 
     /// With the whole feed on screen (a very tall window), the real shelves' rows appear — so the

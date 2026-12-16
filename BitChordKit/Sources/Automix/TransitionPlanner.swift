@@ -351,15 +351,6 @@ public enum TransitionPlanner {
         return pitchDistance + (leftMode != nil && rightMode != nil && leftMode != rightMode ? 1 : 0)
     }
 
-    public static func isHarmonicallyCompatible(_ left: String, _ right: String) -> Bool {
-        harmonicallyCompatible(left, right)
-    }
-
-    public static func trustedMusicalKey(of analysis: TrackAnalysis) -> String? {
-        let key = trustedKey(analysis)
-        return key.isEmpty ? nil : key
-    }
-
     static func harmonicallyCompatible(_ left: String, _ right: String) -> Bool {
         let (leftIndex, leftMode) = splitKey(left)
         let (rightIndex, rightMode) = splitKey(right)
@@ -761,10 +752,9 @@ public enum TransitionPlanner {
         _ analysis: TrackAnalysis,
         _ nextAnalysis: TrackAnalysis,
         length: Double,
-        nextLength: Double,
-        requireHarmonicMatch: Bool = true
+        nextLength: Double
     ) -> TransitionPlan? {
-        if requireHarmonicMatch, !harmonicallyCompatible(trustedKey(analysis), trustedKey(nextAnalysis)) { return nil }
+        if !harmonicallyCompatible(trustedKey(analysis), trustedKey(nextAnalysis)) { return nil }
 
         guard case let .planned(planned) = planWsolaTransition(
             analysis,
@@ -892,8 +882,7 @@ public enum TransitionPlanner {
         fadeSeconds: Double = 6,
         minFadeSeconds: Double = 1,
         mode: TransitionPlanMode = .standard,
-        albumSequential: Bool = false,
-        requireHarmonicMatch: Bool = true
+        albumSequential: Bool = false
     ) -> TransitionPlan {
         let length = max(duration.orZero, trackDurationSeconds(currentTrack))
         let playbackTime = max(0, currentTime.orZero)
@@ -966,13 +955,7 @@ public enum TransitionPlanner {
 
         let nextLength = max(nextAnalysis.duration.orZero, trackDurationSeconds(nextTrack))
 
-        if var plan = phraseSwitch(
-            analysis,
-            nextAnalysis,
-            length: length,
-            nextLength: nextLength,
-            requireHarmonicMatch: requireHarmonicMatch
-        ),
+        if var plan = phraseSwitch(analysis, nextAnalysis, length: length, nextLength: nextLength),
            playbackTime < plan.transitionEnd {
             let started = playbackTime >= plan.transitionStart
             plan.shouldStart = started

@@ -42,11 +42,14 @@ struct AudioOutputSheet: View {
             .padding(.top, 22)
             .padding(.bottom, 20)
         }
-        .liquidGlassSheet(.playerDark, cornerRadius: 26)
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(26)
         .sheet(item: $pipeline) { snapshot in
             AudioPipelineSheet(pipeline: snapshot.pipeline, isPlaying: isPlaying)
                 .presentationDetents([.large])
-                .liquidGlassSheet(.playerDark)
+                .presentationBackground(.ultraThinMaterial)
+                // White-on-material like the sheet it opens from, whatever the system appearance.
+                .preferredColorScheme(.dark)
         }
         .accessibilityIdentifier("nowPlaying.outputSheet")
     }

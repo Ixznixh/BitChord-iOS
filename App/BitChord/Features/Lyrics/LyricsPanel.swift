@@ -143,7 +143,7 @@ struct LyricsPanel: View {
         let target = LyricsOffset.seekTarget(lineTimeMs: lineTimeMs, offsetMs: settings.lyricsOffsetMs)
         Haptics.shared.play(.select)
         player.seek(to: Double(target) / 1_000)
-        clock.seek(to: lineTimeMs, isPlaying: player.isPlaying)
+        clock.report(positionMs: lineTimeMs, isPlaying: player.isPlaying)
     }
 }
 
@@ -160,19 +160,15 @@ struct LyricClockFeed: View {
     var body: some View {
         let position = LyricsOffset.adjustedPosition(positionMs: Int(player.position * 1_000), offsetMs: offsetMs)
         let playing = player.isPlaying
-        let rate = player.speed
         Color.clear
             .onChange(of: trackKey, initial: true) {
                 connect()
-                clock.playbackRate = rate
                 clock.reset(positionMs: position, isPlaying: playing)
             }
-            .onChange(of: rate) { _, nextRate in clock.playbackRate = nextRate }
             .onChange(of: position) { clock.report(positionMs: position, isPlaying: playing) }
             .onChange(of: playing) { clock.report(positionMs: position, isPlaying: playing) }
             .onChange(of: offsetMs) {
                 connect()
-                clock.playbackRate = rate
                 clock.reset(positionMs: position, isPlaying: playing)
             }
             .onAppear { connect() }

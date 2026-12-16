@@ -222,34 +222,9 @@ struct SettingsScreen: View {
                               range: Double(AppSettings.crossfadeRange.lowerBound)...Double(AppSettings.crossfadeRange.upperBound),
                               step: 1)
         case .automix:
-            VStack(alignment: .leading, spacing: 10) {
-                SettingsToggleRow(symbol: "sparkles", title: L10n.automix,
-                                  subtitle: settings.smartFadeEnabled ? L10n.automixEnabledSubtitle : L10n.automixDisabledSubtitle,
-                                  isOn: $settings.smartFadeEnabled)
-                Picker(L10n.automixTransitionMode, selection: $settings.automixMode) {
-                    Text(L10n.off).tag(AutoMixMode.off)
-                    Text(L10n.automixModeCrossfade).tag(AutoMixMode.crossfade)
-                    Text(L10n.automixModeSmart).tag(AutoMixMode.smart)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .sensoryFeedback(.selection, trigger: settings.automixMode)
-                .accessibilityIdentifier("settings.automixMode")
-                if settings.smartFadeEnabled {
-                    Toggle(isOn: $settings.automixHarmonicMatching) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(L10n.automixHarmonicMatching)
-                                .font(.subheadline)
-                            Text(L10n.automixHarmonicMatchingSubtitle)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .sensoryFeedback(.selection, trigger: settings.automixHarmonicMatching)
-                    .accessibilityIdentifier("settings.automixHarmonic")
-                }
-            }
-            .padding(.vertical, 2)
+            SettingsToggleRow(symbol: "sparkles", title: L10n.automix,
+                              subtitle: settings.smartFadeEnabled ? L10n.automixEnabledSubtitle : L10n.automixDisabledSubtitle,
+                              isOn: $settings.smartFadeEnabled)
         case .automixPerformance:
             SettingsRow(symbol: "slider.horizontal.3", title: L10n.automixPerformance,
                         subtitle: L10n.automixPerformanceSubtitle,

@@ -172,9 +172,6 @@ final class AppModel {
         )
     }()
 
-    @ObservationIgnored let smartDJFeedback = SmartDJFeedbackStore()
-    @ObservationIgnored private(set) lazy var smartDJ = SmartDJCoordinator(app: self, feedback: smartDJFeedback)
-
     /// Shared Spotify web-player token store for Canvas and connected Spotify playlists.
     @ObservationIgnored private(set) lazy var spotifyTokenStore = CanvasSpotifyTokenStore(
         session: BitChordHTTP.session,
@@ -361,10 +358,7 @@ final class AppModel {
         automixStopped = stopped
         automixBudget = budget
         let search = InnerTubeSongSearch(repository: repository)
-        automix = AutomixTransitionPlanner(
-            isStopped: { stopped.value },
-            requireHarmonicMatch: { [weak settings] in settings?.automixHarmonicMatching ?? true }
-        ) {
+        automix = AutomixTransitionPlanner(isStopped: { stopped.value }) {
             TrackAnalyzer(
                 renditions: renditions,
                 store: AutomixAnalysisStore(),
@@ -531,13 +525,6 @@ final class AppModel {
         })
 
         let widgetObserver = WidgetSnapshotObserver(player: player)
-        let liveActivityObserver = LiveActivityController(
-            player: player,
-            initialWidgetSnapshot: widgetObserver.lastWritten
-        )
-        widgetObserver.onSnapshotUpdated = { [weak liveActivityObserver] snapshot in
-            liveActivityObserver?.applyWidgetSnapshot(snapshot)
-        }
         let observers: [PlaybackEventObserver] = [
             ScrobblingObserver(settings: settings),
             DiscordPresenceObserver(
@@ -551,18 +538,9 @@ final class AppModel {
                     return stats
                 }
             ),
-            ReplayObserver(
-                recorder: replayRecorder,
-                enrichment: replayEnrichment,
-                isEnabled: { [weak settings] in settings?.replayRecordingEnabled ?? true }
-            ),
+            ReplayObserver(recorder: replayRecorder, enrichment: replayEnrichment),
             YouTubeHistoryObserver(tracker: historyTracker),
             widgetObserver,
-            liveActivityObserver,
-            SmartDJFeedbackObserver(
-                feedback: smartDJFeedback,
-                isEnabled: { [weak settings] in settings?.smartDjPersonalizationEnabled ?? true }
-            ),
             OfflineBackupObserver(backup: offlineBackup, upcoming: { [weak self] in
                 Array((self?.player.queue.state.upcoming ?? []).prefix(AudioStreamCache.queueDepth))
             }),

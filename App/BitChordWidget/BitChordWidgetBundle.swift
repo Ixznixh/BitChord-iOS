@@ -10,9 +10,6 @@ struct BitChordWidgetBundle: WidgetBundle {
         NowPlayingSquareWidget()
         NowPlayingWideWidget()
         NowPlayingPillWidget()
-        #if canImport(ActivityKit)
-        NowPlayingLiveActivityWidget()
-        #endif
     }
 }
 

@@ -38,7 +38,7 @@ jobs:
   test:
     name: Build and test
     runs-on: macos-26-intel
-    timeout-minutes: 210
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -93,11 +93,11 @@ jobs:
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b > /dev/null
-          if ! xcodebuild -showdestinations $XCB_FLAGS -derivedDataPath .derived-ci -clonedSourcePackagesDirPath .spm 2>/dev/null | grep -q "$UDID"; then
+          if ! xcodebuild -showdestinations $XCB_FLAGS 2>/dev/null | grep -q "$UDID"; then
             echo "ERROR: Simulator $UDID is not listed in xcodebuild -showdestinations."
             xcrun simctl list runtimes available
             xcrun simctl list devices available
-            xcodebuild -showdestinations $XCB_FLAGS -derivedDataPath .derived-ci -clonedSourcePackagesDirPath .spm || true
+            xcodebuild -showdestinations $XCB_FLAGS || true
             exit 1
           fi
 
@@ -155,7 +155,7 @@ jobs:
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -resultBundlePath "$RUNNER_TEMP/BitChord.xcresult" \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 60 \
             -maximum-test-execution-time-allowance 180 \
             -retry-tests-on-failure -test-iterations 2 \
             -collect-test-diagnostics never \
@@ -164,19 +164,6 @@ jobs:
           echo "=== Suite Execution Summary ==="
           grep -E "(Test Suite '.*' (passed|failed)|Executed [0-9]+ tests|\*\* TEST (SUCCEEDED|FAILED) \*\*|Failing tests:|failed \(|skipped \()" "$RUNNER_TEMP/test.log" | tail -n 120 || true
           exit "$STATUS"
-
-      - name: Upload failure logs
-        if: failure()
-        timeout-minutes: 5
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-logs
-          path: |
-            ${{ runner.temp }}/build.log
-            ${{ runner.temp }}/test.log
-          if-no-files-found: ignore
-          retention-days: 7
 
       - name: Upload test results
         if: failure()
@@ -187,5 +174,7 @@ jobs:
           name: xcresult
           path: |
             ${{ runner.temp }}/*.xcresult
+            ${{ runner.temp }}/build.log
+            ${{ runner.temp }}/test.log
           if-no-files-found: ignore
           retention-days: 7

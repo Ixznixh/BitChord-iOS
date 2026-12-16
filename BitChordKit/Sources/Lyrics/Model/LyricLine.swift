@@ -1,9 +1,13 @@
 import Foundation
 import os
 
-/// One timed syllable inside a word (used when Apple Music TTML provides
-/// sub-word `<span>` timings so melismatic holds and rapid clusters animate at true vocal speed).
-public struct LyricSyllable: Hashable, Sendable, Codable {
+/// One word of a line, with the stretch of the song it is sung over.
+///
+/// Apple's TTML splits long words into syllables; those are merged back into whole words
+/// on the way in, so `startMs` is the first syllable's start and `endMs` the last one's
+/// end. Whole words are what the sweep needs — a highlight that ran across "e" and "nough"
+/// separately reads as a stutter.
+public struct LyricWord: Hashable, Sendable, Codable {
     public var startMs: Int
     public var endMs: Int
     public var text: String
@@ -12,35 +16,6 @@ public struct LyricSyllable: Hashable, Sendable, Codable {
         self.startMs = startMs
         self.endMs = endMs
         self.text = text
-    }
-}
-
-/// One word of a line, with the stretch of the song it is sung over.
-///
-/// Apple's TTML splits long words into syllables; those are merged into whole words for
-/// layout and word-rise coherence, while retaining sub-word ``syllables`` when a word
-/// has multiple timed spans so the sweep follows non-uniform holds within the word.
-public struct LyricWord: Hashable, Sendable, Codable {
-    public var startMs: Int
-    public var endMs: Int
-    public var text: String
-    public var syllables: [LyricSyllable]
-
-    public init(startMs: Int, endMs: Int, text: String, syllables: [LyricSyllable] = []) {
-        self.startMs = startMs
-        self.endMs = endMs
-        self.text = text
-        self.syllables = syllables
-    }
-
-    public static func == (lhs: LyricWord, rhs: LyricWord) -> Bool {
-        lhs.startMs == rhs.startMs && lhs.endMs == rhs.endMs && lhs.text == rhs.text
-    }
-
-    public func hash(into hasher: inout Hasher) {
-        hasher.combine(startMs)
-        hasher.combine(endMs)
-        hasher.combine(text)
     }
 }
 
@@ -211,29 +186,6 @@ public struct LyricLine: Sendable {
             let end = start + word.text.kLength
             if positionMs < word.startMs { return Float(start) }
             if positionMs < word.endMs {
-                if word.syllables.count > 1 {
-                    var syllOffset = start
-                    for (syllIndex, syllable) in word.syllables.enumerated() {
-                        let syllStart = text.kIndexOf(syllable.text, from: syllOffset) ?? syllOffset
-                        let syllEnd = syllStart + syllable.text.kLength
-                        if positionMs < syllable.startMs {
-                            return Float(syllStart)
-                        }
-                        if positionMs < syllable.endMs {
-                            let span = max(syllable.endMs - syllable.startMs, 1)
-                            let through = Float(positionMs - syllable.startMs) / Float(span)
-                            return Float(syllStart) + through * Float(syllable.text.kLength)
-                        }
-                        if let nextSyll = word.syllables.kGet(syllIndex + 1), positionMs < nextSyll.startMs {
-                            let gapStart = text.kIndexOf(nextSyll.text, from: syllEnd) ?? syllEnd
-                            let pause = max(nextSyll.startMs - syllable.endMs, 1)
-                            let through = Float(positionMs - syllable.endMs) / Float(pause)
-                            return Float(syllEnd) + through * Float(gapStart - syllEnd)
-                        }
-                        syllOffset = syllEnd
-                    }
-                    return Float(end)
-                }
                 let span = max(word.endMs - word.startMs, 1)
                 let through = Float(positionMs - word.startMs) / Float(span)
                 return Float(start) + through * Float(word.text.kLength)

@@ -42,8 +42,6 @@
 	<array>
 		<string>INPlayMediaIntent</string>
 	</array>
-	<key>NSSupportsLiveActivities</key>
-	<true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -72,10 +70,7 @@
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>snapchat</string>
-		<string>instagram-stories</string>
 	</array>
-	<key>FacebookAppID</key>
-	<string>$(FACEBOOK_APP_ID)</string>
 	<key>SCSDKClientId</key>
 	<string>$(SNAPCHAT_CLIENT_ID)</string>
 	<key>SCSDKRedirectUrl</key>

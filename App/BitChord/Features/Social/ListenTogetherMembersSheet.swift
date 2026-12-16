@@ -62,7 +62,8 @@ struct PartyMembersDrawer: View {
         .padding(.top, 24)
         .padding(.bottom, 16)
         .fittedSheet()
-        .liquidGlassSheet(.playerDark)
+        .presentationBackground(.ultraThinMaterial)
+        .environment(\.colorScheme, .dark)
     }
 
     /// The line under a member's name: Host / You, else Away, else Host.

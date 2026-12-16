@@ -187,11 +187,13 @@ struct NowPlayingScreen: View {
                 isPlaying: player.isPlaying
             )
             .presentationDetents([.medium, .large])
-            .liquidGlassSheet(.playerDark)
+            .presentationBackground(.ultraThinMaterial)
+            .preferredColorScheme(.dark)
         case .pipeline:
             AudioPipelineSheet(pipeline: AudioPipelineSheet.build(player: player, settings: settings), isPlaying: player.isPlaying)
                 .presentationDetents([.large])
-                .liquidGlassSheet(.playerDark)
+                .presentationBackground(.ultraThinMaterial)
+                .preferredColorScheme(.dark)
         case .songActions:
             if let song = player.currentSong {
                 // The song menu knows it was opened from the player (the player is up and this is

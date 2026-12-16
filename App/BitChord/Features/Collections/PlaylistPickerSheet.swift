@@ -38,7 +38,7 @@ struct PlaylistPickerSheet: View {
                 picker
             }
         }
-        .liquidGlassSheet()
+        .presentationDragIndicator(.visible)
         .task { await store.loadPlaylists() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sheet.playlistPicker")

@@ -14,12 +14,6 @@ protocol ReplayDataSource: Sendable {
     func summary(for period: ReplayPeriod) async -> ReplaySummary
     /// `MM/YY` of the first month anything was recorded, for the cards' "member since".
     func memberSince() async -> String?
-    /// Clears all locally stored Replay history when requested from privacy controls.
-    func clearHistory() async
-}
-
-extension ReplayDataSource {
-    func clearHistory() async {}
 }
 
 struct LiveReplayDataSource: ReplayDataSource {
@@ -36,10 +30,6 @@ struct LiveReplayDataSource: ReplayDataSource {
 
     func memberSince() async -> String? {
         await Task.detached(priority: .utility) { stats.months().first?.memberSince }.value
-    }
-
-    func clearHistory() async {
-        await Task.detached(priority: .userInitiated) { stats.clearAll() }.value
     }
 }
 
@@ -98,13 +88,6 @@ final class ReplayPageModel {
         await reload()
     }
 
-    func clearHistory() async {
-        await source.clearHistory()
-        summary = nil
-        memberSince = nil
-        await load()
-    }
-
     /// Artist pictures and pages land after the page is built; the charts are re-read while it is
     /// open so they appear (the stats cache the merge, so an unchanged answer is cheap).
     func refreshWhileVisible(every interval: Duration = .seconds(5)) async {
@@ -126,7 +109,6 @@ enum ReplayText {
 
     static func chip(_ period: ReplayPeriod) -> String {
         switch period {
-        case .today: return L10n.replayToday
         case .thisWeek: return L10n.replayThisWeek
         case .thisMonth: return L10n.thisMonth
         case .thisYear: return L10n.thisYear
@@ -134,11 +116,9 @@ enum ReplayText {
         }
     }
 
-    /// "Today", "This week", "September 2026", "2026" or "All time" (`localizedLabel`).
+    /// "This week", "September 2026", "2026" or "All time" (`localizedLabel`).
     static func label(_ period: ReplayPeriod, today: Date = Date(), calendar: Calendar = .current) -> String {
         switch period {
-        case .today:
-            return L10n.replayToday
         case .thisWeek:
             return L10n.replayThisWeek
         case .thisMonth:

@@ -173,14 +173,12 @@ struct PlayerCanvasView: View {
     @State private var rendered = false
     @State private var source: URL?
     @State private var poster: UIImage?
-    @State private var isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     var body: some View {
         PlayerCanvasClipView(
             url: source,
             fallback: canvas.fallbackUrl.flatMap(URL.init(string:)),
             playing: isPlaying && app.isInForeground && !pausedForTransition,
-            lowPowerMode: isLowPowerMode,
             gravity: contentMode == .fill ? .resizeAspectFill : .resizeAspect,
             captureFrames: onFrame != nil,
             onRendered: { value in
@@ -223,7 +221,7 @@ struct PlayerCanvasView: View {
             if poster == nil { await showPoster() }
             // Assemble highest-available UHD CMAF MP4 (4K -> 1440p -> 1080p) into cache in background
             // so revisits and subsequent playback run from disk with zero ABR startup softness.
-            if canvas.isHLS, !fetched.isFileURL, !ProcessInfo.processInfo.isLowPowerModeEnabled,
+            if canvas.isHLS, !fetched.isFileURL,
                let assembled = await PlayerCanvasClips.cache.fetchLocalClip(
                    for: canvas,
                    session: BitChordHTTP.session,
@@ -232,9 +230,6 @@ struct PlayerCanvasView: View {
                !Task.isCancelled, !rendered {
                 source = assembled
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
-            isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
         .onDisappear { onRenderedChange(false) }
     }
@@ -250,7 +245,6 @@ private struct PlayerCanvasClipView: UIViewRepresentable {
     let url: URL?
     let fallback: URL?
     let playing: Bool
-    let lowPowerMode: Bool
     let gravity: AVLayerVideoGravity
     let captureFrames: Bool
     let onRendered: (Bool) -> Void
@@ -270,7 +264,6 @@ private struct PlayerCanvasClipView: UIViewRepresentable {
         view.onFrame = captureFrames ? onFrame : nil
         view.mount(url, fallback: fallback)
         view.setPlaying(playing)
-        view.setLowPowerMode(lowPowerMode)
     }
 
     static func dismantleUIView(_ view: PlayerCanvasUIView, coordinator: ()) {
@@ -401,14 +394,12 @@ final class PlayerCanvasUIView: UIView {
     }
 
     private func start(_ url: URL) {
-        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let item = AVPlayerItem(asset: asset)
-        // Allow hardware VideoToolbox decoder to select native 4K UHD / 1440p / 1080p under normal power,
-        // while capping to 1080p under Low Power Mode to protect battery & thermals without disabling Canvas.
-        item.preferredMaximumResolution = lowPower ? CGSize(width: 1920, height: 1080) : .zero
-        item.preferredPeakBitRate = lowPower ? 8_000_000 : 0
-        item.preferredForwardBufferDuration = lowPower ? 3 : 5
+        // Allow hardware VideoToolbox decoder to select native 4K UHD / 1440p / 1080p without artificial caps.
+        item.preferredMaximumResolution = .zero
+        item.preferredPeakBitRate = 0
+        item.preferredForwardBufferDuration = 5
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
         videoOutput = output
         let player = AVQueuePlayer()
@@ -509,13 +500,10 @@ final class PlayerCanvasUIView: UIView {
         guard displayLink == nil else { return }
         let proxy = DisplayLinkProxy(owner: self)
         let link = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.tick(_:)))
-        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         if #available(iOS 15.0, *) {
-            link.preferredFrameRateRange = lowPower
-                ? CAFrameRateRange(minimum: 6, maximum: 10, preferred: 8)
-                : CAFrameRateRange(minimum: 12, maximum: 20, preferred: 15)
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 12, maximum: 20, preferred: 15)
         } else {
-            link.preferredFramesPerSecond = lowPower ? 8 : 15
+            link.preferredFramesPerSecond = 15
         }
         link.add(to: .main, forMode: .common)
         displayLinkProxy = proxy
@@ -663,25 +651,6 @@ final class PlayerCanvasUIView: UIView {
         player = nil
         videoOutput = nil
         playerLayer.player = nil
-    }
-
-    func setLowPowerMode(_ lowPower: Bool) {
-        if let item = player?.currentItem {
-            let targetResolution: CGSize = lowPower ? CGSize(width: 1920, height: 1080) : .zero
-            if item.preferredMaximumResolution != targetResolution {
-                item.preferredMaximumResolution = targetResolution
-            }
-            item.preferredPeakBitRate = lowPower ? 8_000_000 : 0
-            item.preferredForwardBufferDuration = lowPower ? 3 : 5
-        }
-        if #available(iOS 15.0, *), let link = displayLink {
-            let targetRange = lowPower
-                ? CAFrameRateRange(minimum: 6, maximum: 10, preferred: 8)
-                : CAFrameRateRange(minimum: 12, maximum: 20, preferred: 15)
-            if link.preferredFrameRateRange != targetRange {
-                link.preferredFrameRateRange = targetRange
-            }
-        }
     }
 
     func tearDown() {

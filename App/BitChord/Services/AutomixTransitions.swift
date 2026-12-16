@@ -31,8 +31,6 @@ struct AutomixPairStatus: Hashable {
     var reason: String
     var style: TransitionStyle
     var isRealMix: Bool
-    /// Harmonic key compatibility when both tracks carry confident musical keys (`nil` when unknown).
-    var harmonicCompatible: Bool?
 }
 
 /// Automix's planner behind Playback's ``TransitionPlanning``.
@@ -49,19 +47,13 @@ final class AutomixTransitionPlanner: TransitionPlanning {
     @ObservationIgnored private var analyzerStorage: AutomixAnalysisProviding?
     /// True while nothing should be measured (a Listen Together party, Automix off).
     @ObservationIgnored private let isStopped: @MainActor () -> Bool
-    @ObservationIgnored private let requireHarmonicMatch: @MainActor () -> Bool
 
     /// The pair the engine last asked about, published only when it changes.
     private(set) var pairStatus: AutomixPairStatus?
     @ObservationIgnored private var lastVerdict = ""
 
-    init(
-        isStopped: @escaping @MainActor () -> Bool = { false },
-        requireHarmonicMatch: @escaping @MainActor () -> Bool = { true },
-        analyzer: @escaping @MainActor () -> AutomixAnalysisProviding
-    ) {
+    init(isStopped: @escaping @MainActor () -> Bool = { false }, analyzer: @escaping @MainActor () -> AutomixAnalysisProviding) {
         self.isStopped = isStopped
-        self.requireHarmonicMatch = requireHarmonicMatch
         makeAnalyzer = analyzer
     }
 
@@ -99,20 +91,13 @@ final class AutomixTransitionPlanner: TransitionPlanning {
             currentTime: context.position,
             duration: context.duration,
             fadeSeconds: context.fallbackOverlap,
-            mode: .smart,
-            requireHarmonicMatch: requireHarmonicMatch()
+            mode: .smart
         )
         let currentState = analyzer.state(of: outgoing.videoId)
         let nextState = analyzer.state(of: incoming.videoId)
-        let harmonic: Bool? = {
-            guard let k1 = TransitionPlanner.trustedMusicalKey(of: current),
-                  let k2 = TransitionPlanner.trustedMusicalKey(of: next) else { return nil }
-            return TransitionPlanner.isHarmonicallyCompatible(k1, k2)
-        }()
         publish(AutomixPairStatus(
             currentId: outgoing.videoId, nextId: incoming.videoId, current: currentState, next: nextState,
-            reason: plan.reason, style: plan.transitionStyle, isRealMix: plan.isRealMix,
-            harmonicCompatible: harmonic
+            reason: plan.reason, style: plan.transitionStyle, isRealMix: plan.isRealMix
         ))
         log(plan, from: outgoing.videoId, to: incoming.videoId, current: current, next: next)
         return Self.spec(for: plan, currentState: currentState, nextState: nextState)

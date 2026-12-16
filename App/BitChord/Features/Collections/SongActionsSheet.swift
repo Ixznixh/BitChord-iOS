@@ -58,7 +58,8 @@ struct SongActionsSheet: View {
                 .padding(.bottom, 24)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .liquidGlassSheet()
+            .presentationBackground { TintedSheetBackground(artwork: song.thumbnailUrl, palette: palette) }
+            .presentationDragIndicator(.visible)
             .tint(palette.accentColor)
         }
         .task(id: song.videoId) {

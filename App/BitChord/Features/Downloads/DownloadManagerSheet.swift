@@ -62,7 +62,7 @@ struct DownloadManagerList: View {
             }
         }
         .padding(.top, 20)
-        .liquidGlassSheet()
+        .presentationDragIndicator(.visible)
         .environment(\.layoutDirection, LanguageBundle.layoutDirection)
         .accessibilityIdentifier("sheet.downloadManager")
     }

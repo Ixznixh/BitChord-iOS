@@ -122,14 +122,11 @@ public struct ReplayStoredBucket: Codable, Hashable, Sendable {
     public var hours: [Int64]
     /// Milliseconds played per day of the month, keyed by day of month.
     public var days: [Int: Int64]
-    /// Per-day track breakdowns (optional extension for exact Daily & Weekly charts; nil on legacy backups).
-    public var dayTracks: [Int: [ReplayTrackEntry]]?
 
     public init(
         version: Int = 1, month: String,
         tracks: [ReplayTrackEntry] = [], artists: [ReplayNameEntry] = [], albums: [ReplayNameEntry] = [],
-        hours: [Int64] = Array(repeating: 0, count: 24), days: [Int: Int64] = [:],
-        dayTracks: [Int: [ReplayTrackEntry]]? = nil
+        hours: [Int64] = Array(repeating: 0, count: 24), days: [Int: Int64] = [:]
     ) {
         self.version = version
         self.month = month
@@ -138,7 +135,6 @@ public struct ReplayStoredBucket: Codable, Hashable, Sendable {
         self.albums = albums
         self.hours = hours
         self.days = days
-        self.dayTracks = dayTracks
     }
 
     public init(from decoder: Decoder) throws {
@@ -150,7 +146,6 @@ public struct ReplayStoredBucket: Codable, Hashable, Sendable {
         albums = try c.decodeIfPresent([ReplayNameEntry].self, forKey: .albums) ?? []
         hours = try c.decodeIfPresent([Int64].self, forKey: .hours) ?? Array(repeating: 0, count: 24)
         days = try c.decodeIfPresent([Int: Int64].self, forKey: .days) ?? [:]
-        dayTracks = try c.decodeIfPresent([Int: [ReplayTrackEntry]].self, forKey: .dayTracks)
     }
 }
 

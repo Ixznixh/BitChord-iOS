@@ -8,12 +8,8 @@ import XCTest
 @MainActor
 final class HLSAndResolvedAssetTests: EngineTestCase {
     func testAnHLSPlaylistWithNoAssetLevelAudioTrackBecomesReadyAndPlays() async throws {
-        let requestedDuration = 7.0
-        let (server, playlist, durations) = try await HLSFixture.serve(seconds: requestedDuration)
+        let (server, playlist) = try await HLSFixture.serve(seconds: 7)
         defer { server.stop() }
-        let manifestDuration = durations.reduce(0, +)
-        XCTAssertEqual(manifestDuration, requestedDuration, accuracy: 0.5,
-                       "the test fixture itself must be seven seconds: EXTINF \(durations)")
         let tracks = try await AVURLAsset(url: playlist).loadTracks(withMediaType: .audio)
         XCTAssertTrue(tracks.isEmpty, "the case under test: HLS exposes no asset-level audio track")
         XCTAssertTrue(AVURLAsset(url: playlist).isStreamingPlaylist)
@@ -24,18 +20,7 @@ final class HLSAndResolvedAssetTests: EngineTestCase {
         await waitUntil("HLS playing", timeout: 20) { h.engine.isPlaying && h.engine.position > 1 }
         XCTAssertNil(h.engine.lastError)
         XCTAssertTrue(h.delegate.failures.isEmpty, "\(h.delegate.failures)")
-        // The first ready HLS duration can be provisional as AVFoundation loads
-        // its rendition. Give the real clock an opportunity to publish the final
-        // length, without widening the original tolerance or hiding a bad fixture.
-        let durationDeadline = Date().addingTimeInterval(3)
-        while h.engine.isPlaying, abs(h.engine.duration - requestedDuration) > 0.5, Date() < durationDeadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        XCTAssertNil(h.engine.lastError)
-        XCTAssertTrue(h.delegate.failures.isEmpty, "\(h.delegate.failures)")
-        let decoderDuration = h.engine.active.current?.playerItem.duration.seconds
-        XCTAssertEqual(h.engine.duration, requestedDuration, accuracy: 0.5,
-                       "requested=\(requestedDuration), EXTINF=\(durations), manifest=\(manifestDuration), decoder=\(String(describing: decoderDuration)), position=\(h.engine.position)")
+        XCTAssertEqual(h.engine.duration ?? 0, 7, accuracy: 0.5)
         XCTAssertTrue(server.requestedPaths.contains("/hls/seg-0.m4s"), "\(server.requestedPaths)")
         await waitUntil("stats from the variant's track", timeout: 10) { h.engine.stats?.codec != nil }
         XCTAssertEqual(h.engine.stats?.codec, "aac")

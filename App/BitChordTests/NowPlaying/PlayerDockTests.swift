@@ -304,32 +304,13 @@ final class PlayerDockTests: XCTestCase {
         let afterTwoFrames = dock.fraction
         dock.close()
         XCTAssertEqual(dock.fraction, afterTwoFrames, "the second close started the slide over")
-        var lastOffset = dock.frame(miniOn: .home).stageOffset
+        var wentWhileUp = false
         run(dock, clock, until: {
-            let offset = dock.frame(miniOn: .home).stageOffset
-            XCTAssertGreaterThanOrEqual(offset, lastOffset - 0.001, "the stage moved back up")
-            lastOffset = offset
-            return dock.fraction == 0
+            if !dock.isPresented, dock.fraction != 0 { wentWhileUp = true }
+            return !dock.isPresented
         })
-        XCTAssertTrue(dock.isPresented, "the off-window frame must precede dismissal")
-        XCTAssertEqual(dock.frame(miniOn: .home).stageOffset, travel, accuracy: 0.001)
-        clock.tick(dock)
-        XCTAssertFalse(dock.isPresented)
+        XCTAssertFalse(wentWhileUp)
         XCTAssertEqual(dock.fraction, 0)
-        XCTAssertEqual(dock.frame(miniOn: .home).stageOffset, travel, accuracy: 0.001)
-    }
-
-    func testReopeningOnTheFinalClosingFrameCancelsDismissal() {
-        let (dock, clock) = makeDock()
-        dock.open()
-        dock.playerDidAppear()
-        run(dock, clock, until: { dock.fraction == 1 })
-        dock.close()
-        run(dock, clock, until: { dock.fraction == 0 })
-        XCTAssertTrue(dock.isPresented)
-        dock.open()
-        run(dock, clock, until: { dock.fraction == 1 })
-        XCTAssertTrue(dock.isPresented)
     }
 
     func testClosingAPlayerThatIsNotOnTheWindowDropsTheCoverAtOnce() {

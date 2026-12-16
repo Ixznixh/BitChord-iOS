@@ -317,20 +317,12 @@ final class NowPlayingScreenTests: XCTestCase {
         while let cover = host.presentedViewController, Date() < deadline {
             coverSlid = max(coverSlid, abs(cover.view.layer.presentation()?.frame.minY ?? 0))
             if cover.isBeingDismissed, cover.transitionCoordinator?.isAnimated == true { animatedDismissal = true }
-            // The off-screen/faded accessibility element can disappear or return an
-            // empty frame as the cover is torn down. Inspect the current visible
-            // element, not the retained element used to activate the close.
-            let dockFrame = app.router.dockFrame
-            if app.router.nowPlaying.isPresented, dockFrame.fade > 1.0 / 255,
-               let liveHandle = cover.view.accessibilityElement(labeled: L10n.close) {
-                let bounds = liveHandle.accessibilityFrame
-                if !bounds.isEmpty, !bounds.isNull, !bounds.isInfinite {
-                    let top = bounds.minY
-                    if top < lastWhileUp - 0.5 { movedBackUp = true }
-                    lastWhileUp = top
-                    if midway == nil, top > window.bounds.height / 3 {
-                        midway = windowFrame(window, "np-close-midway")
-                    }
+            let top = handle.accessibilityFrame.minY
+            if app.router.nowPlaying.isPresented || (cover.view.window != nil && coverSlid < 0.5) {
+                if top < lastWhileUp - 0.5 { movedBackUp = true }
+                lastWhileUp = top
+                if midway == nil, top > window.bounds.height / 3 {
+                    midway = windowFrame(window, "np-close-midway")
                 }
             }
             try await Task.sleep(for: .milliseconds(4))
@@ -340,13 +332,7 @@ final class NowPlayingScreenTests: XCTestCase {
         XCTAssertFalse(app.router.nowPlaying.isPresented)
         XCTAssertEqual(coverSlid, 0, accuracy: 0.5, "the cover slid on its own instead of the player carrying on")
         XCTAssertFalse(animatedDismissal, "the cover went with an animation of its own")
-        // The handle is intentionally invisible in the last 15% of travel. Its
-        // accessibility frame cannot establish the endpoint. Assert the actual
-        // stage geometry here; PlayerDockTests also verifies the separate,
-        // still-presented off-window frame before the cover is dropped.
-        XCTAssertEqual(app.router.nowPlaying.fraction, 0)
-        XCTAssertEqual(app.router.dockFrame.stageOffset, window.bounds.height, accuracy: 1,
-                       "the stage did not reach the bottom of the window")
+        XCTAssertGreaterThanOrEqual(lastWhileUp - rest, window.bounds.height - 1, "the cover went while the player was still on the window")
         XCTAssertFalse(movedBackUp, "the player moved back up on its way off")
         let frame = try XCTUnwrap(midway, "the player never got a third of the way down while it was up")
         // Above the player: the tabs, under a scrim that has thinned, not the player's dark floor.

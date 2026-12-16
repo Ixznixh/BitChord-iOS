@@ -89,7 +89,9 @@ struct LyricsProviderSheet: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .frame(maxWidth: 640)
-        .liquidGlassSheet(.playerDark)
+        .environment(\.colorScheme, .dark)
+        .presentationDragIndicator(.visible)
+        .presentationBackground { PlayerDrawerBackground() }
         .onChange(of: session.source) { _, source in
             if let requested, source == requested { dismiss() }
         }

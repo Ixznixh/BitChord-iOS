@@ -103,54 +103,6 @@ enum LyricsShareCardLayout {
     }
 }
 
-/// Visual theme presets for customizable Lyrics Share cards.
-enum LyricsShareTheme: String, CaseIterable, Hashable, Sendable, Identifiable {
-    case artwork
-    case midnight
-    case ivory
-    case vibrant
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .artwork: return L10n.lyricsThemeArtwork
-        case .midnight: return L10n.lyricsThemeMidnight
-        case .ivory: return L10n.lyricsThemeIvory
-        case .vibrant: return L10n.lyricsThemeVibrant
-        }
-    }
-
-    var primaryTextColor: UIColor {
-        switch self {
-        case .ivory: return UIColor(red: 0x16 / 255, green: 0x16 / 255, blue: 0x18 / 255, alpha: 1)
-        case .artwork, .midnight, .vibrant: return .white
-        }
-    }
-
-    var secondaryTextColor: UIColor {
-        switch self {
-        case .ivory: return UIColor(red: 0x16 / 255, green: 0x16 / 255, blue: 0x18 / 255, alpha: 0.72)
-        case .artwork, .midnight, .vibrant: return ReplayPoster.white(0xD9)
-        }
-    }
-
-    var mutedTextColor: UIColor {
-        switch self {
-        case .ivory: return UIColor(red: 0x16 / 255, green: 0x16 / 255, blue: 0x18 / 255, alpha: 0.56)
-        case .artwork, .midnight, .vibrant: return ReplayPoster.white(0x99)
-        }
-    }
-
-    var headerColor: UIColor {
-        switch self {
-        case .ivory: return UIColor(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255, alpha: 0.90)
-        case .midnight: return UIColor(red: 0xF4 / 255, green: 0xE2 / 255, blue: 0xB8 / 255, alpha: 0.92)
-        case .artwork, .vibrant: return ReplayPoster.white(0xE6)
-        }
-    }
-}
-
 /// The picked lines, drawn (Android: `renderLyricsShareCard`).
 enum LyricsShareCard {
     /// Everything the drawing needs, gathered once so it is a pure function of it.
@@ -158,18 +110,16 @@ enum LyricsShareCard {
         var request: LyricsShareRequest
         var story: Bool
         var cover: UIImage?
-        var theme: LyricsShareTheme = .artwork
     }
 
     /// Loads the sleeve the card carries, then draws the card off the main thread.
     static func render(request: LyricsShareRequest, story: Bool,
-                       theme: LyricsShareTheme = .artwork,
                        loader: @escaping @Sendable (String) async -> UIImage? = ReplayPoster.loadCover) async -> UIImage {
         var cover: UIImage?
         if let url = request.artworkUrl {
             cover = await loader(url)
         }
-        let content = Content(request: request, story: story, cover: cover, theme: theme)
+        let content = Content(request: request, story: story, cover: cover)
         return await Task.detached(priority: .userInitiated) { draw(content) }.value
     }
 
@@ -177,12 +127,11 @@ enum LyricsShareCard {
 
     @Sendable static func draw(_ content: Content) -> UIImage {
         let layout = LyricsShareCardLayout.self
-        let theme = content.theme
         // No room is reserved for the words to sit in: they get their own height, and the card is
         // built down from that number. A chorus comes out a strip barely taller than its own text
         // instead of a 9:16 sheet with a paragraph floating in the middle of it, and the size comes
         // down only as far as the ladder goes — past that the frame gives rather than the type does.
-        let plan = fittest(content.request.lines, theme: theme)
+        let plan = fittest(content.request.lines)
         let cardHeight = layout.cardHeight(contentHeight: plan.content, story: content.story)
 
         let format = UIGraphicsImageRendererFormat()
@@ -191,7 +140,7 @@ enum LyricsShareCard {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: layout.width, height: cardHeight), format: format)
         return renderer.image { context in
             let cg = context.cgContext
-            drawThemeBackdrop(cg, cover: content.cover, theme: theme, width: layout.width, height: cardHeight)
+            ReplayPoster.drawBackdrop(cg, lead: content.cover, hue: 0, height: cardHeight)
 
             // ── Header ────────────────────────────────────────────────────────────────────────
             // The mark alone, at the top right — the same one the Replay carries, so two of these
@@ -200,11 +149,10 @@ enum LyricsShareCard {
             let brandFont = ReplayPoster.heading(46)
             let brand = layout.brand
             ReplayPoster.text(brand, x: layout.width - layout.margin, baseline: layout.headerBaseline,
-                              font: brandFont, color: theme.headerColor, alignRight: true)
-            drawThemedLogo(
+                              font: brandFont, color: ReplayPoster.white(0xE6), alignRight: true)
+            ReplayPoster.drawLogo(
                 right: layout.width - layout.margin - ReplayPoster.measure(brand, font: brandFont) - layout.logoGap,
-                baseline: layout.headerBaseline,
-                color: theme.headerColor
+                baseline: layout.headerBaseline
             )
 
             // ── The passage ───────────────────────────────────────────────────────────────────
@@ -233,67 +181,11 @@ enum LyricsShareCard {
             let room = layout.width - layout.margin - textX
             let title = ReplayPoster.body(50, bold: true)
             ReplayPoster.text(ReplayPoster.ellipsised(content.request.song.title, font: title, width: room),
-                              x: textX, baseline: thumbY + 74, font: title, color: theme.primaryTextColor)
+                              x: textX, baseline: thumbY + 74, font: title, color: .white)
             let artist = ReplayPoster.body(42)
             ReplayPoster.text(ReplayPoster.ellipsised(content.request.song.artist, font: artist, width: room),
-                              x: textX, baseline: thumbY + 132, font: artist, color: theme.mutedTextColor)
+                              x: textX, baseline: thumbY + 132, font: artist, color: ReplayPoster.white(0x99))
         }
-    }
-
-    private static func drawThemeBackdrop(
-        _ cg: CGContext,
-        cover: UIImage?,
-        theme: LyricsShareTheme,
-        width: CGFloat,
-        height: CGFloat
-    ) {
-        switch theme {
-        case .artwork:
-            ReplayPoster.drawBackdrop(cg, lead: cover, hue: 0, height: height)
-        case .midnight:
-            drawLinearGradient(
-                cg,
-                top: UIColor(red: 0.08, green: 0.09, blue: 0.12, alpha: 1),
-                bottom: UIColor(red: 0.03, green: 0.03, blue: 0.04, alpha: 1),
-                size: CGSize(width: width, height: height)
-            )
-        case .ivory:
-            drawLinearGradient(
-                cg,
-                top: UIColor(red: 0.97, green: 0.95, blue: 0.91, alpha: 1),
-                bottom: UIColor(red: 0.90, green: 0.87, blue: 0.81, alpha: 1),
-                size: CGSize(width: width, height: height)
-            )
-        case .vibrant:
-            let colors = cover.map { WidgetSnapshotObserver.extractColors(from: $0) } ?? .fallback
-            let top = UIColor(red: min(colors.primaryRed * 1.35, 0.72), green: min(colors.primaryGreen * 1.35, 0.72), blue: min(colors.primaryBlue * 1.35, 0.72), alpha: 1)
-            let bottom = UIColor(red: colors.secondaryRed * 0.85, green: colors.secondaryGreen * 0.85, blue: colors.secondaryBlue * 0.85, alpha: 1)
-            drawLinearGradient(cg, top: top, bottom: bottom, size: CGSize(width: width, height: height))
-        }
-    }
-
-    private static func drawLinearGradient(_ cg: CGContext, top: UIColor, bottom: UIColor, size: CGSize) {
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let gradient = CGGradient(
-                  colorsSpace: space,
-                  colors: [top.cgColor, bottom.cgColor] as CFArray,
-                  locations: [0, 1]
-              ) else {
-            top.setFill()
-            cg.fill(CGRect(origin: .zero, size: size))
-            return
-        }
-        cg.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
-    }
-
-    private static func drawThemedLogo(right: CGFloat, baseline: CGFloat, color: UIColor) {
-        let logoWidth: CGFloat = 66, logoHeight: CGFloat = 44
-        let configuration = UIImage.SymbolConfiguration(pointSize: logoHeight, weight: .semibold)
-        guard let symbol = UIImage(systemName: ReplayLogo.symbol, withConfiguration: configuration)?
-            .withTintColor(color, renderingMode: .alwaysOriginal) else { return }
-        let fitted = min(logoWidth / symbol.size.width, logoHeight / symbol.size.height)
-        let size = CGSize(width: symbol.size.width * fitted, height: symbol.size.height * fitted)
-        symbol.draw(in: CGRect(x: right - size.width, y: baseline - size.height, width: size.width, height: size.height))
     }
 
     // MARK: Fitting
@@ -325,19 +217,19 @@ enum LyricsShareCard {
     /// when none of them do. Under that rung the type stops being worth sharing, so the frame grows
     /// to hold the words instead of the words shrinking to hold the frame. That the panel budgets
     /// characters at the pick is what keeps this branch from ever being reached in practice.
-    private static func fittest(_ lines: [LyricsShareLine], theme: LyricsShareTheme = .artwork) -> Plan {
+    private static func fittest(_ lines: [LyricsShareLine]) -> Plan {
         for size in LyricsShareCardLayout.fitLadder {
-            let plan = plan(lines, size: size, theme: theme)
+            let plan = plan(lines, size: size)
             if plan.content <= LyricsShareCardLayout.bodyRoom { return plan }
         }
-        return plan(lines, size: LyricsShareCardLayout.fitLadder[LyricsShareCardLayout.fitLadder.count - 1], theme: theme)
+        return plan(lines, size: LyricsShareCardLayout.fitLadder[LyricsShareCardLayout.fitLadder.count - 1])
     }
 
     /// The rows at one `size`, set in the face the lyrics panel draws with: SF Pro Heavy with the
     /// panel's tight tracking and its line advance, carried over as the same ratios the panel's 34 pt
     /// headline uses — so the card reads as a still of that panel rather than as a different app
     /// quoting it.
-    private static func plan(_ lines: [LyricsShareLine], size: CGFloat, theme: LyricsShareTheme = .artwork) -> Plan {
+    private static func plan(_ lines: [LyricsShareLine], size: CGFloat) -> Plan {
         let layout = LyricsShareCardLayout.self
         let primary = ReplayPoster.heading(size)
         let subSize = max(size * layout.subRatio, layout.subFloor)
@@ -351,7 +243,7 @@ enum LyricsShareCard {
                 // preceding lyric closely; the regular gap on the next lyric line provides the
                 // separation below it.
                 let marker = ReplayPoster.body(size * 0.65)
-                rows.append(Row(text: "(...)", font: marker, color: theme.mutedTextColor, tracking: 0,
+                rows.append(Row(text: "(...)", font: marker, color: ReplayPoster.white(0x66), tracking: 0,
                                 height: marker.ascender - marker.descender, gapBefore: 0,
                                 isGap: true, centered: true))
                 continue
@@ -374,11 +266,11 @@ enum LyricsShareCard {
                 firstOfLine = false
             }
             for text in wrapped(line.text, font: primary, tracking: layout.tracking, width: layout.contentWidth) {
-                add(text, primary, theme.primaryTextColor, layout.tracking, size * layout.lead)
+                add(text, primary, .white, layout.tracking, size * layout.lead)
             }
             if let sub = line.subText, !sub.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, sub != line.text {
                 for text in wrapped(sub, font: secondary, tracking: layout.subTracking, width: layout.contentWidth) {
-                    add(text, secondary, theme.secondaryTextColor, layout.subTracking, subSize * layout.subLead)
+                    add(text, secondary, ReplayPoster.white(0xD9), layout.subTracking, subSize * layout.subLead)
                 }
             }
         }

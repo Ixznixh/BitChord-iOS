@@ -19,26 +19,15 @@ import UIKit
 final class LyricsShareModel {
     private(set) var card: UIImage?
     private(set) var story = false
-    private(set) var theme: LyricsShareTheme = .artwork
     private(set) var failed = false
     private(set) var saved = false
     private(set) var saving = false
 
-    @ObservationIgnored private let draw: (Bool, LyricsShareTheme) async -> UIImage?
+    @ObservationIgnored private let draw: (Bool) async -> UIImage?
     @ObservationIgnored private let saver: ReplayPhotoSaver
 
-    convenience init(story: Bool = false, draw: @escaping (Bool) async -> UIImage?, saver: @escaping ReplayPhotoSaver = ReplayPhotos.live) {
-        self.init(story: story, theme: .artwork, draw: { s, _ in await draw(s) }, saver: saver)
-    }
-
-    init(
-        story: Bool = false,
-        theme: LyricsShareTheme = .artwork,
-        draw: @escaping (Bool, LyricsShareTheme) async -> UIImage?,
-        saver: @escaping ReplayPhotoSaver = ReplayPhotos.live
-    ) {
+    init(story: Bool = false, draw: @escaping (Bool) async -> UIImage?, saver: @escaping ReplayPhotoSaver = ReplayPhotos.live) {
         self.story = story
-        self.theme = theme
         self.draw = draw
         self.saver = saver
     }
@@ -60,7 +49,7 @@ final class LyricsShareModel {
         card = nil
         failed = false
         saved = false
-        if let image = await draw(story, theme) {
+        if let image = await draw(story) {
             card = image
         } else {
             failed = true
@@ -72,12 +61,6 @@ final class LyricsShareModel {
     func toggleStory() async {
         guard canToggleStory else { return }
         story.toggle()
-        await render()
-    }
-
-    func selectTheme(_ next: LyricsShareTheme) async {
-        guard canToggleStory, next != theme else { return }
-        theme = next
         await render()
     }
 
@@ -94,12 +77,11 @@ struct LyricsShareSheet: View {
     @State private var model: LyricsShareModel
     @State private var exportedVideoURL: URL?
     @State private var exportingVideo = false
-    @State private var instagramMessage: String?
 
     init(request: LyricsShareRequest, saver: @escaping ReplayPhotoSaver = ReplayPhotos.live) {
         self.request = request
-        _model = State(initialValue: LyricsShareModel(draw: { story, theme in
-            await LyricsShareCard.render(request: request, story: story, theme: theme)
+        _model = State(initialValue: LyricsShareModel(draw: { story in
+            await LyricsShareCard.render(request: request, story: story)
         }, saver: saver))
     }
 
@@ -116,9 +98,6 @@ struct LyricsShareSheet: View {
             preview
                 .padding(.top, 16)
 
-            themeSelector
-                .padding(.top, 12)
-
             // Android's story toggle is the same `ShareAction` as Save and Share, full width: the
             // three things you can do to the picture read as one set, and it is only live once
             // there is a picture to reshape.
@@ -126,11 +105,10 @@ struct LyricsShareSheet: View {
                               symbol: model.story ? "rectangle" : "rectangle.portrait",
                               accent: false, enabled: model.canToggleStory) {
                 Haptics.shared.play(.tap)
-                clearExportedVideo()
                 Task { await model.toggleStory() }
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, 10)
+            .padding(.top, 14)
             .accessibilityIdentifier("lyricsShare.story")
 
             if model.failed {
@@ -153,12 +131,8 @@ struct LyricsShareSheet: View {
                 }
                 .accessibilityIdentifier("lyricsShare.save")
                 if let card = model.card {
-                    ShareLink(
-                        item: Image(uiImage: card),
-                        subject: Text("\(request.song.title) — \(request.song.artist)"),
-                        message: Text(ShareDeepLink.url(for: request.song)?.absoluteString ?? "\(request.song.title) — \(request.song.artist)"),
-                        preview: SharePreview(L10n.shareYourLyrics, image: Image(uiImage: card))
-                    ) {
+                    ShareLink(item: Image(uiImage: card),
+                              preview: SharePreview(L10n.shareYourLyrics, image: Image(uiImage: card))) {
                         ShareActionLabel(title: L10n.share, symbol: "square.and.arrow.up", accent: true, enabled: true)
                     }
                     .buttonStyle(.plain)
@@ -183,98 +157,14 @@ struct LyricsShareSheet: View {
                 }
             }
             .padding(.top, 22)
-
-            if let card = model.card {
-                ShareActionButton(
-                    title: L10n.shareInstagramStories,
-                    symbol: "camera.aperture",
-                    accent: false,
-                    enabled: model.ready
-                ) {
-                    Haptics.shared.play(.tap)
-                    Task { await shareToInstagram(card: card) }
-                }
-                .padding(.top, 10)
-                .accessibilityIdentifier("lyricsShare.instagram")
-            }
-
-            if let instagramMessage {
-                Text(instagramMessage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
-            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 28)
         .padding(.bottom, 20)
         .task { await model.render() }
-        .onDisappear { clearExportedVideo() }
         // Android's sheet wraps its column; a large detent left half the screen empty under the
         // buttons.
         .fittedSheet()
-        .liquidGlassSheet()
-    }
-
-    private var themeSelector: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(LyricsShareTheme.allCases) { theme in
-                    let selected = model.theme == theme
-                    Button {
-                        Haptics.shared.play(.select)
-                        clearExportedVideo()
-                        Task { await model.selectTheme(theme) }
-                    } label: {
-                        Text(theme.label)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(selected ? .black : .primary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(selected ? Color.white : Color(.secondarySystemFill), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!model.canToggleStory)
-                    .accessibilityIdentifier("lyricsShare.theme.\(theme.rawValue)")
-                }
-            }
-        }
-    }
-
-    private func clearExportedVideo() {
-        if let url = exportedVideoURL {
-            try? FileManager.default.removeItem(at: url)
-            exportedVideoURL = nil
-        }
-    }
-
-    private func shareToInstagram(card: UIImage) async {
-        instagramMessage = nil
-        let media: InstagramStoriesPayloadMedia?
-        if let videoURL = exportedVideoURL, let videoData = try? Data(contentsOf: videoURL), !videoData.isEmpty {
-            media = .video(videoData)
-        } else if let png = card.pngData(), !png.isEmpty {
-            media = .image(png)
-        } else {
-            media = nil
-        }
-        guard let media else { return }
-        let result = await InstagramStoriesSharer.share(
-            media: media,
-            contentURL: ShareDeepLink.url(for: request.song)
-        )
-        switch result {
-        case .openedInstagramStories:
-            instagramMessage = nil
-        case .failed(.instagramNotInstalled):
-            instagramMessage = L10n.instagramNotInstalled
-        case .failed(.missingAppID):
-            instagramMessage = L10n.instagramAppIdNote
-        case .failed(let error):
-            instagramMessage = error.localizedDescription
-        }
     }
 
     /// The card is only as tall as its lines, so the frame follows it: a strip comes out wide, a

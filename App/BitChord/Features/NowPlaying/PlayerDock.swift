@@ -22,8 +22,6 @@ struct DockFrame: Equatable {
     /// How strong the top edge's dissolve is this frame, 0 to 1. Built by the dock; see
     /// ``PlayerDock/edgeShare``.
     var edgeShare: CGFloat = 0
-    /// Park at the open layout while preparing to open, not on the closing frame.
-    var parksStageAtZero = true
 
     /// What the artwork and the fade read: held at 1 while not docking (Android's `dockT`).
     var t: CGFloat { docks ? fraction : 1 }
@@ -31,7 +29,7 @@ struct DockFrame: Equatable {
     /// player the player is invisible (fade 0), so it stays laid out on screen instead: a view
     /// parked below the window gets no geometry updates, and its first layout was the one the
     /// whole flight landed on (verify 53 and 57).
-    var stageOffset: CGFloat { docks && fraction == 0 && parksStageAtZero ? 0 : (1 - fraction) * travel }
+    var stageOffset: CGFloat { docks && fraction == 0 ? 0 : (1 - fraction) * travel }
     /// Never quite 0: a view at opacity 0 is dropped from the render tree and stops reporting its
     /// geometry, so a player docked on the mini player would keep its first layout (Android's 1/255).
     var fade: Double { max(Double(PlayerDockMotion.fade(t)), 1.0 / 255) }
@@ -306,8 +304,7 @@ final class PlayerDock {
     func frame(miniOn tab: AppTab) -> DockFrame {
         let mini = miniArt[tab]
         return DockFrame(fraction: fraction, travel: travel, mini: mini,
-                         docks: isPresented && mini != nil && !reduced(), edgeShare: edgeShare,
-                         parksStageAtZero: !closing)
+                         docks: isPresented && mini != nil && !reduced(), edgeShare: edgeShare)
     }
 
     /// How far along the whole trip the player is, by the way it is heading: the fraction going
@@ -447,15 +444,6 @@ final class PlayerDock {
     /// Advances the slide to `now` (display link; tests call it directly with `drivesFrames: false`).
     func step(to now: CFTimeInterval) {
         guard var current = slide else { return }
-        // A close first commits its off-window stage at fraction zero. Keep the cover
-        // for that frame rather than dismissing in the very same SwiftUI transaction.
-        // An intervening open/hold replaces or cancels this slide as usual.
-        if closing, current.to == 0, fraction == 0 {
-            slide = nil
-            stopLink()
-            current.then?()
-            return
-        }
         let start = current.start ?? now
         if current.start == nil {
             current.start = now
@@ -469,7 +457,6 @@ final class PlayerDock {
         setFraction(result.settled ? current.to : result.value)
         refreshFlags()
         guard result.settled else { return }
-        if closing, current.to == 0 { return }  // finish on the following display tick
         slide = nil
         stopLink()
         current.then?()

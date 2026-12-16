@@ -64,7 +64,6 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
         var albums: [String: ReplayNameEntry] = [:]
         var hours: [Int64] = Array(repeating: 0, count: 24)
         var days: [Int: Int64] = [:]
-        var dayTracks: [Int: [String: ReplayTrackEntry]] = [:]
         /// The month's file was there but couldn't be read, so this holds only the plays since.
         /// The file is read again, and these merged into it, before anything is written over it.
         var unread = false
@@ -74,11 +73,6 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
         init(key: String, stored: ReplayStoredBucket) {
             self.key = key
             for entry in stored.tracks { tracks[entry.id] = entry }
-            for (day, entries) in stored.dayTracks ?? [:] {
-                var map: [String: ReplayTrackEntry] = [:]
-                for entry in entries { map[entry.id] = entry }
-                dayTracks[day] = map
-            }
             // Re-keyed on the lead artist, so entries a previous build filed under a whole credit
             // fold into the person on read instead of sitting beside them forever. Two entries
             // that now share a key add together rather than overwriting — `associateByTo` would
@@ -120,25 +114,16 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
             }
             for hour in hours.indices { hours[hour] += other.hours[hour] }
             for (day, ms) in other.days { days[day, default: 0] += ms }
-            for (day, map) in other.dayTracks {
-                var target = dayTracks[day] ?? [:]
-                for (id, entry) in map {
-                    if var existing = target[id] { existing.absorb(entry); target[id] = existing } else { target[id] = entry }
-                }
-                dayTracks[day] = target
-            }
         }
 
         func snapshot() -> ReplayStoredBucket {
-            let dailyPayload: [Int: [ReplayTrackEntry]]? = dayTracks.isEmpty ? nil : dayTracks.mapValues { Array($0.values) }
-            return ReplayStoredBucket(
+            ReplayStoredBucket(
                 month: key,
                 tracks: Array(tracks.values),
                 // `key` is written for readers and exports, never read back (see ReplayNameEntry).
                 artists: artists.map { key, entry in var copy = entry; copy.key = key; return copy },
                 albums: albums.map { key, entry in var copy = entry; copy.key = key; return copy },
-                hours: hours, days: days,
-                dayTracks: dailyPayload
+                hours: hours, days: days
             )
         }
     }
@@ -291,28 +276,6 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
             if (0..<24).contains(hour) { bucket.hours[hour] += playedMs }
             let day = calendar.component(.day, from: at)
             bucket.days[day, default: 0] += playedMs
-
-            var dayMap = bucket.dayTracks[day] ?? [:]
-            var dayTrack = dayMap[song.videoId] ?? ReplayTrackEntry(
-                id: song.videoId, title: song.title, artist: song.artist,
-                album: song.albumName, albumId: song.albumId, artistId: song.artistId,
-                art: song.thumbnailUrl
-            )
-            dayTrack.ms += playedMs
-            dayTrack.last = Int64(at.timeIntervalSince1970 * 1000)
-            if dayTrack.album == nil { dayTrack.album = song.albumName }
-            if dayTrack.albumId == nil { dayTrack.albumId = song.albumId }
-            if dayTrack.artistId == nil { dayTrack.artistId = song.artistId }
-            if dayTrack.art == nil { dayTrack.art = song.thumbnailUrl }
-            if countsAsPlay { dayTrack.plays += 1 }
-            dayMap[song.videoId] = dayTrack
-            if dayMap.count > 120 {
-                var bounded = dayMap
-                trim(&bounded, limit: 120) { $0.ms }
-                dayMap = bounded
-            }
-            bucket.dayTracks[day] = dayMap
-
             dirty.insert(bucket.key)
         }
     }
@@ -434,40 +397,15 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
             }
         }
         var merger = ReplayBucketMerger()
-        var allActiveDays = Set<String>()
-        for month in months() {
+        for month in months() where period.covers(monthKey: month.key, today: today, calendar: calendar) {
             if let bucket = read(month.key) {
-                for (day, ms) in bucket.days where ms > 0 {
-                    allActiveDays.insert(String(format: "%@-%02d", bucket.month, day))
-                }
-                if period.covers(monthKey: month.key, today: today, calendar: calendar) {
-                    merger.add(bucket, allowedDays: period.allowedDays(in: month.key, today: today, calendar: calendar))
-                }
+                merger.add(bucket, allowedDays: period.allowedDays(in: month.key, today: today, calendar: calendar))
             }
         }
-        let streaks = ReplayStreakCalculator.streaks(activeDayKeys: allActiveDays, today: today, calendar: calendar)
-        let summary = merger.toSummary(
-            period: period,
-            label: period.label(today: today, calendar: calendar),
-            facts: facts,
-            streaks: streaks
-        )
+        let summary = merger.toSummary(period: period, label: period.label(today: today, calendar: calendar), facts: facts)
         let currentVersion = lock.withLock { version }
         lock.withLock { cached = Cached(period: period, version: currentVersion, facts: factsRevision, day: dayKey, summary: summary) }
         return summary
-    }
-
-    /// Privacy control: deletes every locally stored Replay bucket and clears in-memory caches.
-    public func clearAll() {
-        lock.withLock {
-            open.removeAll()
-            dirty.removeAll()
-            cached = nil
-            version += 1
-            for name in (try? store.fileNames()) ?? [] where name.hasSuffix(".json") {
-                try? store.remove(name)
-            }
-        }
     }
 
     /// Every month with a file, oldest first. Unparseable files are ignored, never deleted here.

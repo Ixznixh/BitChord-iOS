@@ -40,16 +40,9 @@ public struct LyricClockReconciler: Sendable {
 
     /// The position the lyrics should show, given what they showed (`displayedMs`) and a new
     /// report from the player observed at `observedAtMs` (a monotonic clock, in ms).
-    public mutating func reconcile(
-        displayedMs: Int,
-        reportedMs: Int,
-        observedAtMs: Int,
-        isPlaying: Bool,
-        playbackRate: Float = 1.0
-    ) -> Int {
+    public mutating func reconcile(displayedMs: Int, reportedMs: Int, observedAtMs: Int, isPlaying: Bool) -> Int {
         let elapsedMs = max(observedAtMs - lastObservedAtMs, 0)
-        let scaledElapsedMs = Int((Double(elapsedMs) * Double(max(playbackRate, 0.25))).rounded())
-        let expectedMs = lastReportedMs + (isAdvancing ? scaledElapsedMs : 0)
+        let expectedMs = lastReportedMs + (isAdvancing ? elapsedMs : 0)
         let jumped = abs(reportedMs - expectedMs) > Self.seekDiscontinuityMs
         // Once playback stops there is no interpolation to protect. Settle on the
         // authoritative position immediately so pausing cannot leave a word ahead.
@@ -65,16 +58,6 @@ public struct LyricClockReconciler: Sendable {
         wasPlaying = isPlaying
 
         return discontinuity ? reportedMs : max(displayedMs, reportedMs)
-    }
-
-    /// Resets the clock immediately to a user-initiated seek target (even short backward jumps
-    /// inside `seekDiscontinuityMs`) so tap-to-seek stays crisp and never refuses to rewind.
-    public mutating func jump(to targetMs: Int, observedAtMs: Int, isPlaying: Bool) -> Int {
-        lastReportedMs = targetMs
-        lastObservedAtMs = observedAtMs
-        wasPlaying = isPlaying
-        hasMoved = false
-        return targetMs
     }
 }
 
