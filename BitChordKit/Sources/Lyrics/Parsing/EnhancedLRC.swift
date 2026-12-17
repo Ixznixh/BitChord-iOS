@@ -120,7 +120,7 @@ enum KaraokeLRC {
             let suffixedLength = suffixed.reduce(0) { $0 + $1.text.kLength }
             let words = prefixedLength >= suffixedLength ? prefixed : suffixed
             guard let first = words.first else { return nil }
-            var lead = LyricLine(
+            return LyricLine(
                 timeMs: min(lineStart, first.startMs),
                 text: EnhancedLRC.decodeEntities(wordTime.replacing(in: body, with: "")).kTrimmed,
                 words: words,
