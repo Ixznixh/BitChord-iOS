@@ -5,6 +5,25 @@ import XCTest
 final class LRCParsingTests: XCTestCase {
     private func words(_ lines: [LyricLine]) -> [String] { lines.sung.map(\.text) }
 
+    func testExplicitBackgroundAndPairedSyllables() {
+        let input = "[00:01.00]<00:01.00>Hel<00:01.30><00:01.30>lo <00:01.60><00:01.70>world<00:02.00>\n[bg:<00:01.25>oh <00:01.70>yeah<00:02.10>]\n[00:03.00]Next"
+        for lines in [LRCFormat.parse(input), EnhancedLRC.parse(input)] {
+            let lead = lines.sung.first
+            XCTAssertEqual(lead?.words.map(\.text), ["Hello", "world"])
+            XCTAssertEqual(lead?.words.first?.endMs, 1600)
+            XCTAssertEqual(lead?.background?.text, "oh yeah")
+            XCTAssertEqual(lead?.background?.timeMs, 1250)
+            XCTAssertEqual(lead?.background?.words.last?.endMs, 2100)
+            XCTAssertEqual(lines.sung.count, 2)
+        }
+    }
+
+    func testOrphanBackgroundDoesNotBecomeLead() {
+        let lines = LRCFormat.parse("[bg:orphan]\n[00:01.00]lead\n[bg:answer]").sung
+        XCTAssertEqual(lines.count, 1)
+        XCTAssertEqual(lines.first?.background?.text, "answer")
+    }
+
     func testDuetVoicesAndEscapedWordTimings() {
         let lines = LRCFormat.parse("[00:01.00]v1: <00:01.00>Rock &amp; <00:01.50>roll<00:02.00>\n[00:03.00]V2: Second voice").sung
         XCTAssertEqual(lines.map(\.text), ["Rock & roll", "Second voice"])
@@ -206,7 +225,7 @@ final class LRCWriterTests: XCTestCase {
         XCTAssertEqual(read.first?.alignment, .end)
         XCTAssertEqual(read.first?.text, "call back")
         XCTAssertEqual(read.first?.background?.text, "(back)")
-        // Clamped to run forwards: the background starts before the lead's last word.
-        XCTAssertEqual(read.first?.background?.words.first?.startMs, 1_300)
+        // Explicit backing starts independently, even before the lead's last word.
+        XCTAssertEqual(read.first?.background?.words.first?.startMs, 1_200)
     }
 }

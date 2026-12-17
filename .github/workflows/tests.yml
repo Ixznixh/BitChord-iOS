@@ -158,6 +158,9 @@ jobs:
             -only-testing:BitChordTests/SignInResumeTests \
             -only-testing:BitChordTests/VersionSwitchWiringTests \
             -only-testing:PlaybackTests/PlaybackSpeedTests \
+            -only-testing:StreamResolutionTests/StreamResolverTests \
+            -only-testing:LyricsTests/LRCParsingTests \
+            -only-testing:BitChordTests/SourcesScreenModelTests \
             2>&1 | tee "$RUNNER_TEMP/targeted.log" | xcbeautify --is-ci --renderer github-actions
 
       # Each test may take 180 s; a failed test is retried once.
@@ -204,3 +207,9 @@ jobs:
             ${{ runner.temp }}/targeted.log
           if-no-files-found: ignore
           retention-days: 7
+
+  hotfix-ipa:
+    name: Build validated hotfix IPA
+    needs: test
+    if: github.event_name == 'pull_request' && github.head_ref == 'v1.11.1-hotfix'
+    uses: ./.github/workflows/build-ipa.yml

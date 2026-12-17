@@ -274,7 +274,7 @@ final class AppModel {
         qualityCeiling = ceiling
         streamResolver = StreamResolver.standard(
             session: BitChordHTTP.session,
-            configuration: Self.streamConfiguration(ceiling: ceiling),
+            configuration: Self.streamConfiguration(ceiling: ceiling, network: network),
             poTokens: WebViewPoTokenProvider(),
             auth: InnerTubeStreamAuth(client: innerTube)
         )
@@ -441,9 +441,13 @@ final class AppModel {
 
     /// The resolver's walk (StreamResolution's default catalog: VISIONOS first, then the embedded
     /// player and the cipher tier) and the playback ceiling read live from the per-network setting.
-    nonisolated static func streamConfiguration(ceiling: PlaybackQualityCeiling) -> StreamResolver.Configuration {
+    nonisolated static func streamConfiguration(ceiling: PlaybackQualityCeiling, network: (any NetworkStatusProviding)? = nil) -> StreamResolver.Configuration {
         var configuration = StreamResolver.Configuration()
         configuration.catalog = streamCatalog
+        configuration.hedgeDelay = 1.5
+        configuration.networkKey = {
+            network.map { $0.status.interface?.rawValue ?? "offline" }
+        }
         configuration.playbackCeilingKbps = { ceiling.effectiveQuality.maxKbps ?? Int.max }
         configuration.language = { InnerTubeLocale.currentLanguage() }
         configuration.premiumAudio = { await AppSettings.shared.youtubePremiumAudio }

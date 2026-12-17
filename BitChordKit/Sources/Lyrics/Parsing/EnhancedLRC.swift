@@ -16,16 +16,17 @@ enum EnhancedLRC {
         let timeMs: Int
         let words: [LyricsMatch]
         let plain: String
+        let backgrounds: [String]
     }
 
     /// Empty when `lrc` carries no word stamps — the caller can then fall back.
     static func parse(_ lrc: String) -> [LyricLine] {
-        let rows = lrc.kLines.compactMap { raw -> Row? in
-            guard let match = line.matchEntire(raw.kTrimmed) else { return nil }
+        let rows = LRCFormat.vocalRows(lrc).compactMap { raw -> Row? in
+            guard let match = line.matchEntire(raw.line) else { return nil }
             return Row(
                 timeMs: LRCFormat.milliseconds(match.groupValues[1], match.groupValues[2], match.groupValues[3]),
                 words: word.allMatches(in: match.groupValues[4]),
-                plain: match.groupValues[4].kTrimmed
+                plain: match.groupValues[4], backgrounds: raw.backgrounds
             )
         }.kSortedBy(\.timeMs)
         // Nothing word-stamped in here: this is an ordinary LRC file and the caller is better
@@ -34,27 +35,26 @@ enum EnhancedLRC {
 
         return rows.enumerated().compactMap { index, row -> LyricLine? in
             if row.words.isEmpty {
-                let text = decodeEntities(row.plain)
-                return text.isEmpty ? nil : LyricLine(timeMs: row.timeMs, text: text)
+                let text = decodeEntities(row.plain).kTrimmed
+                guard !text.isEmpty else { return nil }
+                var lead = LyricLine(timeMs: row.timeMs, text: text)
+                LRCFormat.attachBackground(row.backgrounds, to: &lead)
+                return lead
             }
             // A word runs until the next one starts; the last runs until the next line does.
             // Without a next line — the closing word of the song — give it a beat rather than
             // zero, or its sweep never runs.
             let lineEnd = rows.kGet(index + 1)?.timeMs ?? (stamp(row.words[row.words.count - 1]) + tailMs)
 
-            let words = row.words.enumerated().compactMap { i, match -> LyricWord? in
-                let text = decodeEntities(match.groupValues[4]).kTrimmed
-                if text.isEmpty { return nil }
-                let start = stamp(match)
-                let end = row.words.kGet(i + 1).map(stamp) ?? lineEnd
-                return LyricWord(startMs: start, endMs: max(end, start), text: text)
-            }
+            let words = LRCFormat.wordRuns(row.plain, finalEnd: lineEnd)
             guard let first = words.first else { return nil }
-            return LyricLine(
+            var lead = LyricLine(
                 timeMs: min(row.timeMs, first.startMs),
                 text: words.map(\.text).joined(separator: " "),
                 words: words
             )
+            LRCFormat.attachBackground(row.backgrounds, to: &lead)
+            return lead
         }.withInstrumentalGaps()
     }
 
@@ -120,7 +120,7 @@ enum KaraokeLRC {
             let suffixedLength = suffixed.reduce(0) { $0 + $1.text.kLength }
             let words = prefixedLength >= suffixedLength ? prefixed : suffixed
             guard let first = words.first else { return nil }
-            return LyricLine(
+            var lead = LyricLine(
                 timeMs: min(lineStart, first.startMs),
                 text: EnhancedLRC.decodeEntities(wordTime.replacing(in: body, with: "")).kTrimmed,
                 words: words,

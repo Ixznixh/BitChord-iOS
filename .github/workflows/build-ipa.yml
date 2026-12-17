@@ -4,12 +4,13 @@ name: Build IPA
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ipa-${{ github.ref }}
   cancel-in-progress: true
 
 env:

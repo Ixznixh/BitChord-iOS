@@ -124,6 +124,7 @@ public final class SourceRegistry {
     // MARK: Editing
 
     public func add(_ config: SourceConfig) {
+        guard !configs.contains(where: { $0.id == config.id }) else { return }
         publish(configs + [Self.tidied(config)])
     }
 

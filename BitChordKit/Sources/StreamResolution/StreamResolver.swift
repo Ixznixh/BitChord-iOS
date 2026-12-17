@@ -35,6 +35,10 @@ public actor StreamResolver {
         /// A URL this close to its `expire` is not handed out again.
         public var expiryMargin: TimeInterval = 5 * 60
         public var probeTimeout: TimeInterval = 6
+        /// Delay a second, independent identity on the interactive play path. Nil disables hedging.
+        public var hedgeDelay: TimeInterval? = nil
+        /// Current route class; avoid reusing a CDN URL minted on a different route.
+        public var networkKey: @Sendable () -> String? = { nil }
         public init() {}
     }
 
@@ -66,6 +70,8 @@ public actor StreamResolver {
     private var unplayable: [String: Verdict] = [:]
     /// One walk per videoId at a time.
     private var inFlight: [String: SharedWalk<ResolvedYouTubeStream>] = [:]
+    private var sessionGeneration = 0
+    private var lastNetworkKey: String?
 
     /// Enough for the queue in hand; this is a latency cache, not a store.
     static let maxRemembered = 32
@@ -126,6 +132,18 @@ public actor StreamResolver {
     /// asks again for every re-open.
     public func resolve(_ videoId: String) async throws -> ResolvedYouTubeStream {
         guard YouTubeVideoId.isValid(videoId) else { throw StreamResolutionError.invalidVideoId(videoId) }
+        let route = configuration.networkKey()
+        if route != lastNetworkKey {
+            let hadRoute = lastNetworkKey != nil
+            lastNetworkKey = route
+            if hadRoute {
+                sessionGeneration += 1
+                recent.removeAll()
+                unplayable.removeAll()
+                inFlight.removeAll()
+                await extractor.onNetworkChanged()
+            }
+        }
         if let cached = freshRemembered(videoId) { return cached }
 
         // A verdict, not a failure: asking again cannot change the answer, so every caller after
@@ -179,6 +197,10 @@ public actor StreamResolver {
     /// anonymous get a fresh hearing. The visitor id goes too, as Android's did with the cookie:
     /// it belonged to the session that just left.
     public func onSessionChanged() async {
+        sessionGeneration += 1
+        recent.removeAll()
+        inFlight.removeAll()
+        unplayable.removeAll()
         await extractor.onSessionChanged()
         await visitorData.invalidate()
         unplayable.removeAll()
@@ -235,7 +257,7 @@ public actor StreamResolver {
             case .found(let found):
                 offered = true
                 let verdict = await probe.probe(found.url, headers: found.headers)
-                if verdict == .ok {
+                if verdict == .ok && (found.expiresAt.map { $0 > now() } ?? true) {
                     await extractor.noteProbe(profileId: found.profileId, ok: true)
                     let stream = found.resolved
                     let allowed: Set<String> = requireM4a ? ["m4a"] : ["m4a", "webm"]
@@ -266,13 +288,15 @@ public actor StreamResolver {
         if let running = inFlight[videoId] { return try await running.value() }
         let walk = SharedWalk<ResolvedYouTubeStream>()
         inFlight[videoId] = walk
+        let generation = sessionGeneration
         // Unstructured, so a caller giving up cancels only its own wait, never the walk another
         // caller may still be waiting on. Unregistered by the walk's own completion rather than
         // by an awaiter, which is the difference between coalescing and only appearing to.
         Task {
             let result: Result<ResolvedYouTubeStream, Error>
             do {
-                let stream = try await self.resolveUncached(videoId)
+                let stream = try await self.resolveUncached(videoId, generation: generation)
+                guard generation == self.sessionGeneration else { throw CancellationError() }
                 // Remembered by the walk itself, before it stops being in flight, so no caller
                 // can slip between the two and start a second walk — and a result nobody is
                 // waiting for any more (read-ahead the queue moved past) still warms the cache.
@@ -297,9 +321,14 @@ public actor StreamResolver {
     static let embeddedWarmUpRetries = 5
     static let embeddedWarmUpInterval: TimeInterval = 1.5
 
-    private func resolveUncached(_ videoId: String) async throws -> ResolvedYouTubeStream {
+    private func resolveUncached(_ videoId: String, generation: Int) async throws -> ResolvedYouTubeStream {
         let started = now()
         let selection = StreamSelection.playback(maxKbps: configuration.playbackCeilingKbps())
+        if let delay = configuration.hedgeDelay,
+           let stream = await hedgedFirst(videoId, selection: selection, delay: delay) {
+            return stream
+        }
+        guard generation == sessionGeneration else { throw CancellationError() }
         var skip: Set<String> = []
         // A stream was offered at some point in this walk; a later "permanent" answer from
         // another client then describes that client, not the track.
@@ -328,7 +357,7 @@ public actor StreamResolver {
                     continue
                 }
                 let ms = Int(now().timeIntervalSince(started) * 1000)
-                if verdict == .ok {
+                if verdict == .ok && (found.expiresAt.map { $0 > now() } ?? true) {
                     await extractor.noteProbe(profileId: found.profileId, ok: true)
                     streamLog.debug("resolved \(videoId, privacy: .public) via \(found.profileId, privacy: .public) itag \(found.itag) @ \(found.kbps)kbps in \(ms)ms")
                     TrackLog.d(Self.logCategory, "YouTube: \(found.profileId) itag \(found.itag) @ \(found.kbps) kbps, probed, in \(ms)ms", about: videoId)
@@ -344,6 +373,7 @@ public actor StreamResolver {
                 if let permanent, !sawStream {
                     let signedIn = await auth?.streamAuthSession() != nil
                     let reason = permanent.message(signedIn: signedIn)
+                    guard generation == sessionGeneration else { throw CancellationError() }
                     rememberUnplayable(videoId, reason: reason)
                     streamLog.warning("\(videoId, privacy: .public) is not playable: \(reason, privacy: .public); not asking again for \(Int(self.configuration.unplayableTTL / 60)) minutes")
                     throw StreamResolutionError.permanentlyUnplayable(reason: reason)
@@ -358,6 +388,63 @@ public actor StreamResolver {
         throw StreamResolutionError.noPlayableStream(detail: "every client's URL was refused")
     }
 
+    private enum HedgeEvent: Sendable {
+        case delay
+        case attempt(ResolvedYouTubeStream?)
+    }
+
+    // A slow first playability/probe request must not block every other identity. Race only
+    // two distinct candidates; if neither proves a usable AAC stream, the normal catalog
+    // walk retains its full recovery, warm-up, and permanent-verdict logic.
+    private func hedgedFirst(_ videoId: String, selection: StreamSelection, delay: TimeInterval) async -> ResolvedYouTubeStream? {
+        let profiles = await extractor.hedgeProfiles(videoId: videoId)
+        guard profiles.count == 2, delay > 0 else { return nil }
+        let extractor = self.extractor
+        let probe = self.probe
+        let now = self.now
+        let attempt: @Sendable (String) async -> HedgeEvent = { profile in
+            let outcome = await extractor.extract(videoId: videoId, selection: selection, skip: [], onlyProfile: profile)
+            guard case .found(let found) = outcome, !Task.isCancelled else { return .attempt(nil) }
+            let verdict = await probe.probe(found.url, headers: found.headers)
+            guard verdict == .ok, !Task.isCancelled,
+                  found.expiresAt.map({ $0 > now() }) ?? true else { return .attempt(nil) }
+            await extractor.noteProbe(profileId: found.profileId, ok: true)
+            return .attempt(found.resolved)
+        }
+        return await withTaskGroup(of: HedgeEvent.self) { group in
+            group.addTask { await attempt(profiles[0]) }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(delay))
+                return .delay
+            }
+            var launchedSecond = false
+            var completed = 0
+            while let event = await group.next() {
+                switch event {
+                case .delay:
+                    if !launchedSecond {
+                        launchedSecond = true
+                        group.addTask { await attempt(profiles[1]) }
+                    }
+                case .attempt(let stream):
+                    if let stream {
+                        group.cancelAll()
+                        TrackLog.d(Self.logCategory, "YouTube: \(stream.profileId) won the initial probe", about: videoId)
+                        return stream
+                    }
+                    completed += 1
+                    // An immediate failure goes through the ordinary fallback without
+                    // waiting for the hedge timer or interpreting a partial verdict.
+                    if !launchedSecond || completed == 2 {
+                        group.cancelAll()
+                        return nil
+                    }
+                }
+            }
+            return nil
+        }
+    }
+
     /// The embedded player's URL asked again until it serves: now, then up to
     /// ``embeddedWarmUpRetries`` more times ``embeddedWarmUpInterval`` apart. Nil if it never does.
     private func waitOut(_ found: ExtractedStream, videoId: String, started: Date) async -> ResolvedYouTubeStream? {
@@ -367,7 +454,7 @@ public actor StreamResolver {
             if attempt > 0 { try? await Task.sleep(for: .seconds(Self.embeddedWarmUpInterval)) }
             let verdict = await probe.probe(found.url, headers: found.headers)
             // Only a refusal is the warm-up; anything else is the network, and waiting won't help.
-            guard verdict == .ok else {
+            guard verdict == .ok, found.expiresAt.map({ $0 > now() }) ?? true else {
                 if verdict == .refused { continue } else { return nil }
             }
             await extractor.noteProbe(profileId: found.profileId, ok: true)
