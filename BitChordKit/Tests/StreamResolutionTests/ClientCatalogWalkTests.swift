@@ -223,6 +223,10 @@ final class ClientCatalogWalkTests: XCTestCase {
         ))
         let stream = try found(await youtube.extractor(cipher: true, auth: auth).extract(videoId: video, selection: .playback(maxKbps: .max), skip: []))
         XCTAssertEqual(stream.profileId, "web_remix")
+        XCTAssertEqual(youtube.playerRequests.first?.client, "WEB_REMIX", "signed-in identity is tried first")
+        // A separate anonymous identity must never inherit the account's credentials.
+        _ = await youtube.extractor(cipher: true, auth: auth).extract(
+            videoId: video, selection: .playback(maxKbps: .max), skip: ["web_remix"])
         for client in ["VISIONOS", "ANDROID_VR"] {
             let request = try XCTUnwrap(youtube.playerRequests(client).first)
             XCTAssertNil(request.header("Cookie"), client)

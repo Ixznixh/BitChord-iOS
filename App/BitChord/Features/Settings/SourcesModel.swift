@@ -124,7 +124,9 @@ final class AddonEditorModel {
     let original: SourceConfig
     let isNew: Bool
     /// Changing the address clears the result: it described the address it was run against.
-    var url: String { didSet { if url != oldValue { status = nil } } }
+    var url: String { didSet { if url != oldValue { status = nil; revision += 1 } } }
+    private var revision = 0
+    private var removed = false
     private(set) var busy = false
     private(set) var status: String?
     private(set) var statusIsGood = false
@@ -142,19 +144,24 @@ final class AddonEditorModel {
     /// Runs the check; returns true when the source was stored.
     @discardableResult
     func run(save: Bool) async -> Bool {
+        guard canSubmit, !removed else { return false }
+        let submittedRevision = revision
+        let submittedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
         busy = true
         status = nil
         defer { busy = false }
         let editing = isNew ? nil : original
         let found: SourceConfig
         do {
-            found = try await registry.identify(url.trimmingCharacters(in: .whitespacesAndNewlines), editing: editing)
+            found = try await registry.identify(submittedURL, editing: editing)
         } catch {
+            guard submittedRevision == revision, !removed, !Task.isCancelled else { return false }
             statusIsGood = false
             let message = error.localizedDescription
             status = message.isEmpty ? L10n.sourceUnrecognised : message
             return false
         }
+        guard submittedRevision == revision, !removed, !Task.isCancelled else { return false }
         // Checked against the identified base rather than the typed text, so an addon's root and
         // its manifest.json are recognised as the one source they are.
         if let existing = registry.duplicateOf(found.baseUrl, exceptId: editing?.id) {
@@ -163,17 +170,35 @@ final class AddonEditorModel {
             return false
         }
         let health = await registry.probeCandidate(found)
+        guard submittedRevision == revision, !removed, !Task.isCancelled else { return false }
+        // Two editors may identify the same address while either probe is in flight.
+        if let existing = registry.duplicateOf(found.baseUrl, exceptId: editing?.id) {
+            statusIsGood = false
+            status = L10n.sourceAlreadyAdded(existing.displayName)
+            return false
+        }
+        if !isNew, registry.config(original.id) == nil { return false }
         statusIsGood = health.isOk
         switch health {
         case .ok(let detail): status = ([L10n.connected, found.kind.label] + [detail].compactMap { $0 }).joined(separator: " · ")
         case .rejected(let reason), .unreachable(let reason): status = reason
         }
         guard save else { return false }
-        if isNew { registry.add(found) } else { registry.update(found) }
+        if isNew {
+            registry.add(found)
+        } else {
+            // Keep a switch changed by another screen while the request was in flight.
+            guard let current = registry.config(original.id) else { return false }
+            var updated = found
+            updated.enabled = current.enabled
+            registry.update(updated)
+        }
         return true
     }
 
     func remove() {
+        removed = true
+        revision += 1
         registry.remove(original.id)
     }
 }

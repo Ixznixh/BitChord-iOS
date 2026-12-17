@@ -104,12 +104,14 @@ final class FakeYouTube: @unchecked Sendable {
 
     func resolver(
         catalog: [StreamClientProfile] = StreamClientProfile.defaultCatalog, cipher: Bool = false,
-        auth: StreamAuthProvider? = nil, ceiling: Int = Int.max, clock: StreamTestClock = StreamTestClock()
+        auth: StreamAuthProvider? = nil, ceiling: Int = Int.max, clock: StreamTestClock = StreamTestClock(),
+        hedgeDelay: TimeInterval? = nil
     ) -> StreamResolver {
         var configuration = StreamResolver.Configuration()
         configuration.catalog = catalog
         configuration.playbackCeilingKbps = { ceiling }
         configuration.probeTimeout = 2
+        configuration.hedgeDelay = hedgeDelay
         return StreamResolver(
             session: session, configuration: configuration,
             visitorData: StreamVisitorDataStore(session: session, now: clock.function),

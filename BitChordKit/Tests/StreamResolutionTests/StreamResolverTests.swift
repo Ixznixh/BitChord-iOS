@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import StreamResolution
 
@@ -133,6 +134,36 @@ final class StreamResolverTests: XCTestCase {
         _ = try await resolver.resolve(video)
         XCTAssertEqual(youtube.playerRequests.count, 1)
         clock.advance(2 * 60)
+        _ = try await resolver.resolve(video)
+        XCTAssertEqual(youtube.playerRequests.count, 2)
+    }
+
+    func testFreshlyMintedButExpiredURLFallsThrough() async throws {
+        let youtube = FakeYouTube()
+        let data = StreamFixture.string("player_visionos_ok.json")
+            .replacingOccurrences(of: "1790421304", with: "1789999999")
+        youtube.answer("VISIONOS", .json(Data(data.utf8)))
+        let stream = try await youtube.resolver(catalog: [.visionOS, .androidVR]).resolve(video)
+        XCTAssertEqual(stream.profileId, StreamClientProfile.androidVR.id)
+        XCTAssertFalse(youtube.mediaRequests.contains { $0.url.streamQueryValue("c") == "VISIONOS" })
+    }
+
+    func testHedgeUsesDistinctAlternativeWhenFirstRequestIsSlow() async throws {
+        let youtube = FakeYouTube()
+        youtube.delayPlayerAnswers(0.25)
+        youtube.answer("VISIONOS", status: "UNPLAYABLE", reason: "try another identity")
+        let resolver = youtube.resolver(catalog: [.visionOS, .androidVR], hedgeDelay: 0.02)
+        let stream = try await resolver.resolve(video)
+        XCTAssertEqual(stream.profileId, StreamClientProfile.androidVR.id)
+        XCTAssertTrue(youtube.playerRequests.contains { $0.client == "VISIONOS" })
+        XCTAssertTrue(youtube.playerRequests.contains { $0.client == "ANDROID_VR" })
+    }
+
+    func testSessionChangeInvalidatesResolvedURLCache() async throws {
+        let youtube = FakeYouTube()
+        let resolver = youtube.resolver()
+        _ = try await resolver.resolve(video)
+        await resolver.onSessionChanged()
         _ = try await resolver.resolve(video)
         XCTAssertEqual(youtube.playerRequests.count, 2)
     }

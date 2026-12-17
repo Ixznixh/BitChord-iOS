@@ -586,7 +586,8 @@ private struct SettingsColophon: View {
 
     private static var text: AttributedString {
         let links: [(String, String)] = [
-            ("GitHub", "https://github.com/kushagrasinghx/BitChord"),
+            ("GitHub", "https://github.com/TeamBitChord"),
+            ("Upstream releases", "https://github.com/kushagrasinghx/BitChord/releases"),
             ("Developer", "https://github.com/kushagrasinghx"),
             ("Discord", "https://discord.gg/pDdKfrdHY6"),
             ("Website", "https://bitchord.kushagrasingh.in/"),

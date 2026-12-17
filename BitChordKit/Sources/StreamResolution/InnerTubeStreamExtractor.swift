@@ -81,11 +81,31 @@ actor InnerTubeStreamExtractor {
         self.now = now
     }
 
+    private func orderedProfiles(videoId: String, skip: Set<String>, signedIn: Bool) -> [StreamClientProfile] {
+        let ruledOut = excludedClients(for: videoId).union(skip)
+        let available = catalog.filter { !ruledOut.contains($0.id) && (!$0.usesPlayerScript || cipher != nil) }
+        let healthy = available.filter { !isBenched($0.id) }
+        var queue = healthy.isEmpty ? available : healthy
+        if signedIn, let index = queue.firstIndex(where: { $0.sendsAuth }) {
+            let preferred = queue.remove(at: index)
+            queue.insert(preferred, at: 0)
+        }
+        return queue
+    }
+
+    /// Two distinct eligible identities; the fallback never receives the signed-in session.
+    func hedgeProfiles(videoId: String) async -> [String] {
+        let signedIn = await auth?.streamAuthSession() != nil
+        let queue = orderedProfiles(videoId: videoId, skip: [], signedIn: signedIn)
+        guard let first = queue.first,
+              let second = queue.dropFirst().first(where: { !$0.sendsAuth && !$0.embedsPage }) else { return [] }
+        return [first.id, second.id]
+    }
+
     /// The first client in the catalog, not excluded or skipped, whose answer holds a usable
     /// format for `selection`.
-    func extract(videoId: String, selection: StreamSelection, skip: Set<String>) async -> ExtractionOutcome {
+    func extract(videoId: String, selection: StreamSelection, skip: Set<String>, onlyProfile: String? = nil) async -> ExtractionOutcome {
         let authSession = await auth?.streamAuthSession()
-        let ruledOut = excludedClients(for: videoId).union(skip)
         var permanent: [PermanentReason] = []
         var answers = 0
         var offered = false
@@ -93,13 +113,10 @@ actor InnerTubeStreamExtractor {
         var timeouts = 0
         var details: [String] = []
 
-        var queue = catalog.filter { !ruledOut.contains($0.id) && !isBenched($0.id) }
-        if queue.isEmpty {
-            // Everything benched: better to ask a benched client than nobody.
-            queue = catalog.filter { !ruledOut.contains($0.id) }
-        }
+        let queue = orderedProfiles(videoId: videoId, skip: skip, signedIn: authSession != nil)
+            .filter { onlyProfile == nil || $0.id == onlyProfile }
         var index = 0
-        while index < queue.count {
+        while index < queue.count && !Task.isCancelled {
             let profile = queue[index]
             if profile.usesPlayerScript && cipher == nil {
                 index += 1
@@ -125,7 +142,13 @@ actor InnerTubeStreamExtractor {
             }
             answers += 1
             timeouts = 0
-            switch PlayabilityVerdict.classify(response.playabilityStatus) {
+            let verdict = PlayabilityVerdict.classify(response.playabilityStatus)
+            if verdict != .playable, let status = response.playabilityStatus {
+                let reason = String(status.explanation.prefix(300))
+                let safeReason = reason.contains("://") ? "reason contains a URL" : reason
+                TrackLog.w("StreamResolution", "YouTube: \(profile.id) playability \(status.status ?? "unknown"): \(safeReason)", about: videoId)
+            }
+            switch verdict {
             case .botCheck:
                 details.append("\(profile.id): bot check")
                 if !refreshedVisitorData {
@@ -148,6 +171,7 @@ actor InnerTubeStreamExtractor {
                 }
                 do {
                     let stream = try await makeStream(format, response: response, profile: profile, videoId: videoId)
+                    guard !Task.isCancelled else { break }
                     remember(stream)
                     return .found(stream)
                 } catch {
@@ -210,6 +234,13 @@ actor InnerTubeStreamExtractor {
             }
         }
         excluded[videoId, default: [:]][profileId] = now().addingTimeInterval(Self.excludeDuration)
+    }
+
+    /// Route changes invalidate client strikes, not headers used by currently playing streams.
+    func onNetworkChanged() {
+        excluded.removeAll()
+        benchedUntil.removeAll()
+        consecutiveProbeFailures.removeAll()
     }
 
     /// A new cookie or visitor means a new hearing for every client.
@@ -528,6 +559,9 @@ actor InnerTubeStreamExtractor {
         let mime = format.mimeType ?? ""
         let expires = url.streamQueryValue("expire").flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:))
             ?? response.streamingData?.expiresInSeconds.flatMap(TimeInterval.init).map { now().addingTimeInterval($0) }
+        guard expires.map({ $0 > now() }) ?? true else {
+            throw StreamResolutionError.noPlayableStream(detail: "client returned an expired media URL")
+        }
         return ExtractedStream(
             videoId: videoId,
             url: url,

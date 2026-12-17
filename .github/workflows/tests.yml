@@ -97,13 +97,30 @@ jobs:
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID" || true
           xcrun simctl bootstatus "$UDID" -b > /dev/null
-          if ! xcodebuild -showdestinations $XCB_FLAGS 2>/dev/null | grep -q "$UDID"; then
-            echo "ERROR: Simulator $UDID is not listed in xcodebuild -showdestinations."
+          # Capture all output before searching: grep -q can close a live pipe early
+          # and make xcodebuild fail under pipefail, even when the simulator is listed.
+          DEST_LOG="$RUNNER_TEMP/simulator-destinations.log"
+          destination_ready=false
+          for attempt in 1 2 3; do
+            echo "Checking Xcode destination (attempt $attempt/3)..."
+            if xcodebuild -showdestinations $XCB_FLAGS \
+              -derivedDataPath .derived-ci -clonedSourcePackagesDirPath .spm \
+              > "$DEST_LOG" 2>&1; then
+              if grep -Fq -- "$UDID" "$DEST_LOG"; then
+                destination_ready=true
+                break
+              fi
+            fi
+            cat "$DEST_LOG"
+            if [ "$attempt" -lt 3 ]; then sleep 10; fi
+          done
+          if [ "$destination_ready" != true ]; then
+            echo "ERROR: Simulator $UDID is not available in Xcode destinations after 3 attempts."
             xcrun simctl list runtimes available
             xcrun simctl list devices available
-            xcodebuild -showdestinations $XCB_FLAGS || true
             exit 1
           fi
+          echo "Xcode destination verified: $UDID"
 
       # Playback and Automix tests need a running audio clock. A virtual machine may have no
       # output device; BlackHole provides one.
@@ -158,6 +175,9 @@ jobs:
             -only-testing:BitChordTests/SignInResumeTests \
             -only-testing:BitChordTests/VersionSwitchWiringTests \
             -only-testing:PlaybackTests/PlaybackSpeedTests \
+            -only-testing:StreamResolutionTests/StreamResolverTests \
+            -only-testing:LyricsTests/LRCParsingTests \
+            -only-testing:BitChordTests/SourcesScreenModelTests \
             2>&1 | tee "$RUNNER_TEMP/targeted.log" | xcbeautify --is-ci --renderer github-actions
 
       # Each test may take 180 s; a failed test is retried once.
@@ -199,8 +219,15 @@ jobs:
           name: xcresult
           path: |
             ${{ runner.temp }}/*.xcresult
+            ${{ runner.temp }}/simulator-destinations.log
             ${{ runner.temp }}/build.log
             ${{ runner.temp }}/test.log
             ${{ runner.temp }}/targeted.log
           if-no-files-found: ignore
           retention-days: 7
+
+  hotfix-ipa:
+    name: Build validated hotfix IPA
+    needs: test
+    if: github.event_name == 'pull_request' && github.head_ref == 'v1.11.1-hotfix'
+    uses: ./.github/workflows/build-ipa.yml
