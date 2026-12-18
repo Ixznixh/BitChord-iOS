@@ -2,7 +2,7 @@
   "name": "BitChord by bubu",
   "identifier": "com.ixznixh.bitchord.source",
   "subtitle": "Independent BitChord iOS releases",
-  "description": "Free sideloadable builds of the independent BitChord iOS fork, maintained by bubu.\n\nGitHub Repository:\nhttps://github.com/Ixznixh/BitChord-iOS",
+  "description": "An independent BitChord iOS edition, maintained by bubu.\n\nOur improvements\n• Lock-screen playback fixes and full-size static artwork with matching blur\n• Liquid Glass menus and sheets\n• Improved widgets with artwork and playback controls\n• Customizable Home, category filters and Speed Dial\n• Improved playback recovery, audio sources and synced lyrics\n• Spotify playlist import, Last.fm and Replay enhancements\n• Experimental BitChord Connect and Resonance support\n• Selected Android v1.11.1 and upstream iOS v1.3 improvements\n• Independent updates and release channel\n\nBuilt on the original open-source BitChord projects.\n\nGitHub Repository:\nhttps://github.com/Ixznixh/BitChord-iOS",
   "iconURL": "https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/.github/assets/icon.png",
   "sourceURL": "https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/source.json",
   "tintColor": "#E5404F",
