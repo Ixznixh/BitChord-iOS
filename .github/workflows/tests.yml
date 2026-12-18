@@ -40,7 +40,7 @@ jobs:
   test:
     name: Build and test
     runs-on: macos-26-intel
-    timeout-minutes: 240
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -49,6 +49,11 @@ jobs:
           xcodebuild -version
           xcbeautify --version
           sysctl -n hw.ncpu
+
+      - name: Verify independent distribution configuration
+        run: |
+          python3 scripts/test-sideloader-feed.py -v
+          python3 scripts/check-carplay-signing.py
 
       - name: Validate string catalogs
         run: |
@@ -68,8 +73,8 @@ jobs:
           key: spm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('BitChordKit/Package.resolved') }}
           restore-keys: spm-${{ runner.os }}-${{ runner.arch }}-
 
-      # Create/select and boot a compatible simulator before building so destination issues fail fast.
-      - name: Create and boot the simulator
+      # Select a compatible simulator before compilation, but leave it shut down until tests.
+      - name: Select simulator and verify destination
         run: |
           set -euo pipefail
           SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version)
@@ -96,8 +101,6 @@ jobs:
           fi
           echo "Using runtime=$RUNTIME udid=$UDID"
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b > /dev/null
           # Capture all output before searching: grep -q can close a live pipe early
           # and make xcodebuild fail under pipefail, even when the simulator is listed.
           DEST_LOG="$RUNNER_TEMP/simulator-destinations.log"
@@ -122,6 +125,28 @@ jobs:
             exit 1
           fi
           echo "Xcode destination verified: $UDID"
+          # Hosted runner is dedicated to this job. Leave all simulators off while compiling.
+          xcrun simctl shutdown all
+
+      # Keep large Swift compilation separate from simulator/audio services on the small hosted Mac.
+      - name: Build for testing
+        timeout-minutes: 120
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086 # XCB_FLAGS is a list of flags
+          bash scripts/ci-build-with-progress.sh "$RUNNER_TEMP/build.log" \
+            xcodebuild build-for-testing $XCB_FLAGS \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath .derived-ci -clonedSourcePackagesDirPath .spm \
+            -jobs 2 ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO
+          echo "build-for-testing succeeded."
+
+      - name: Boot the simulator for tests
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          xcrun simctl boot "$SIM_UDID"
+          xcrun simctl bootstatus "$SIM_UDID" -b
 
       # Playback and Automix tests need a running audio clock. A virtual machine may have no
       # output device; BlackHole provides one.
@@ -140,23 +165,6 @@ jobs:
           fi
           xcrun simctl bootstatus "$SIM_UDID" -b > /dev/null
 
-      - name: Build for testing
-        run: |
-          set -o pipefail
-          # shellcheck disable=SC2086 # XCB_FLAGS is a list of flags
-          if ! xcodebuild build-for-testing $XCB_FLAGS \
-            -destination "generic/platform=iOS Simulator" \
-            -derivedDataPath .derived-ci -clonedSourcePackagesDirPath .spm \
-            -jobs "$(sysctl -n hw.ncpu)" ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO \
-            > "$RUNNER_TEMP/build.log" 2>&1; then
-            echo "=== Build failed; extracting compiler errors ==="
-            grep -n -C 2 -E "(: error: |fatal error:|\*\* TEST BUILD FAILED \*\*|The following build commands failed:)" "$RUNNER_TEMP/build.log" | head -n 120 || true
-            echo "=== Tail of raw build.log ==="
-            tail -n 60 "$RUNNER_TEMP/build.log" || true
-            exit 1
-          fi
-          echo "build-for-testing succeeded."
-
       # Run media-heavy suites on a freshly booted simulator before the app tests.
       # The full run later excludes these targets only after this step has passed.
       - name: Isolated media regression
@@ -168,6 +176,7 @@ jobs:
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -resultBundlePath "$RUNNER_TEMP/MediaRegression.xcresult" \
+            -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
             -maximum-test-execution-time-allowance 180 \
             -retry-tests-on-failure -test-iterations 2 \
@@ -199,6 +208,7 @@ jobs:
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -resultBundlePath "$RUNNER_TEMP/LoginQRRegression.xcresult" \
+            -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
             -maximum-test-execution-time-allowance 180 \
             -retry-tests-on-failure -test-iterations 2 \
@@ -227,6 +237,7 @@ jobs:
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -resultBundlePath "$RUNNER_TEMP/TargetedRegression.xcresult" \
+            -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
             -maximum-test-execution-time-allowance 180 \
             -retry-tests-on-failure -test-iterations 2 \
@@ -287,6 +298,7 @@ jobs:
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -resultBundlePath "$RUNNER_TEMP/BitChord.xcresult" \
+            -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
             -maximum-test-execution-time-allowance 180 \
             -retry-tests-on-failure -test-iterations 2 \
