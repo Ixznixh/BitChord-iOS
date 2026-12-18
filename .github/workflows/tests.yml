@@ -186,9 +186,38 @@ jobs:
           xcrun simctl boot "$SIM_UDID"
           xcrun simctl bootstatus "$SIM_UDID" -b > /dev/null
 
+
+      # WebKit and Core Image both start their own services. Keep them away from the
+      # long audio upgrade suite so the tests don't compete with stale audio processes.
+      - name: Isolated login and QR regression
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          XCTESTRUN=$(find .derived-ci/Build/Products -maxdepth 1 -name 'BitChord_BitChord_*.xctestrun' | head -1)
+          test -n "$XCTESTRUN"
+          xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -resultBundlePath "$RUNNER_TEMP/LoginQRRegression.xcresult" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+            -maximum-test-execution-time-allowance 180 \
+            -retry-tests-on-failure -test-iterations 2 \
+            -collect-test-diagnostics never \
+            -only-testing:BitChordTests/SignInResumeTests \
+            -only-testing:ListenTogetherTests/PartyInviteQRMatrixTests \
+            2>&1 | tee "$RUNNER_TEMP/login-qr.log" | xcbeautify --is-ci --renderer github-actions
+          echo "LOGIN_QR_VALIDATED=1" >> "$GITHUB_ENV"
+
+      - name: Reset simulator before playback regression
+        if: env.LOGIN_QR_VALIDATED == '1'
+        run: |
+          set -euo pipefail
+          xcrun simctl shutdown "$SIM_UDID"
+          xcrun simctl boot "$SIM_UDID"
+          xcrun simctl bootstatus "$SIM_UDID" -b > /dev/null
+
       # Run the previously failing suites first on PRs, reusing the same compiled tests.
       # If a regression persists after the existing retry policy, stop before the long full run.
-      - name: Targeted playback and login regression
+      - name: Targeted playback regression
         if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
@@ -202,7 +231,6 @@ jobs:
             -retry-tests-on-failure -test-iterations 2 \
             -collect-test-diagnostics never \
             -only-testing:BitChordTests/QualityUpgradeWiringTests \
-            -only-testing:BitChordTests/SignInResumeTests \
             -only-testing:BitChordTests/VersionSwitchWiringTests \
             -only-testing:PlaybackTests/PlaybackSpeedTests \
             -only-testing:StreamResolutionTests/StreamResolverTests \
@@ -211,8 +239,16 @@ jobs:
             -only-testing:BitChordTests/AppUpdateNoticeTests \
             -only-testing:BitChordTests/HeldMenuAndSheetAgreementTests \
             -only-testing:BitChordTests/MiniPlayerTests \
-            -only-testing:ListenTogetherTests/PartyInviteQRMatrixTests \
             2>&1 | tee "$RUNNER_TEMP/targeted.log" | xcbeautify --is-ci --renderer github-actions
+          echo "TARGETED_VALIDATED=1" >> "$GITHUB_ENV"
+
+      - name: Reset simulator before remaining tests
+        if: env.TARGETED_VALIDATED == '1'
+        run: |
+          set -euo pipefail
+          xcrun simctl shutdown "$SIM_UDID"
+          xcrun simctl boot "$SIM_UDID"
+          xcrun simctl bootstatus "$SIM_UDID" -b > /dev/null
 
       # Each test may take 180 s; a failed test is retried once.
       - name: Test
@@ -229,11 +265,22 @@ jobs:
                 EXTRA_ARGS+=("-only-testing:$target")
               fi
             done
-          elif [ "${MEDIA_VALIDATED:-0}" = 1 ]; then
-            # These complete targets already passed the isolated media step.
-            for target in DownloadsTests SourcesTests AudioCacheTests PlaybackPolicyTests; do
-              EXTRA_ARGS+=("-skip-testing:$target")
-            done
+          else
+            # Do not run a test a second time if it already passed an isolated phase.
+            # A failing phase stops the job; every target still has to pass.
+            if [ "${MEDIA_VALIDATED:-0}" = 1 ]; then
+              for target in DownloadsTests SourcesTests AudioCacheTests PlaybackPolicyTests; do
+                EXTRA_ARGS+=("-skip-testing:$target")
+              done
+            fi
+            if [ "${LOGIN_QR_VALIDATED:-0}" = 1 ]; then
+              EXTRA_ARGS+=("-skip-testing:BitChordTests/SignInResumeTests" "-skip-testing:ListenTogetherTests/PartyInviteQRMatrixTests")
+            fi
+            if [ "${TARGETED_VALIDATED:-0}" = 1 ]; then
+              for target in BitChordTests/QualityUpgradeWiringTests BitChordTests/VersionSwitchWiringTests PlaybackTests/PlaybackSpeedTests StreamResolutionTests/StreamResolverTests LyricsTests/LRCParsingTests BitChordTests/SourcesScreenModelTests BitChordTests/AppUpdateNoticeTests BitChordTests/HeldMenuAndSheetAgreementTests BitChordTests/MiniPlayerTests; do
+                EXTRA_ARGS+=("-skip-testing:$target")
+              done
+            fi
           fi
           STATUS=0
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
@@ -264,6 +311,7 @@ jobs:
             ${{ runner.temp }}/test.log
             ${{ runner.temp }}/targeted.log
             ${{ runner.temp }}/media.log
+            ${{ runner.temp }}/login-qr.log
           if-no-files-found: ignore
           retention-days: 7
 

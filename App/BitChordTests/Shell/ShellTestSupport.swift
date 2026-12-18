@@ -157,6 +157,7 @@ final class FakeStreamResolver: StreamResolving, @unchecked Sendable {
             return (files[song.videoId], formats[song.videoId], origins[song.videoId] ?? .addon, belowRequest.contains(song.videoId), delays[song.videoId] ?? .zero, gates[song.videoId])
         }
         await gate?.awaitOpen()
+        try Task.checkCancellation()
         if wait > .zero { try await Task.sleep(for: wait) }
         guard let url else { throw URLError(.fileDoesNotExist) }
         return ResolvedStream(url: url, origin: below ? .youtube : origin, mimeType: url.pathExtension == "wav" ? "audio/wav" : "audio/mp4",
@@ -289,8 +290,8 @@ struct PlayerHarness {
         self.factory = factory
         self.cache = cache
         self.directory = makeTemporaryDirectory(test)
-        let engineToStop = engine
-        test.addTeardownBlock { @MainActor in engineToStop.shutdown() }
+        let playerToStop = self.player
+        test.addTeardownBlock { @MainActor in await playerToStop.shutdown() }
     }
 
     /// A song whose stream is a `seconds`-long local tone.

@@ -200,6 +200,35 @@ final class PlayerController {
         bindMusicOnlyConversion()
     }
 
+    /// Dispose of a player together with its asynchronous collaborators. In particular a
+    /// quality upgrade must not reopen an engine after its decks have been shut down.
+    func shutdown() async {
+        trackers.forEach { $0.cancel() }
+        trackers.removeAll()
+        queue.onCurrentItemChange = nil
+        sources.onResolved = nil
+        sources.onOpenedFromDisk = nil
+        sources.onLoudness = nil
+        addonCachePurge?.cancel()
+        addonCachePurge = nil
+        versionLookups.values.forEach { $0.cancel() }
+        versionLookups.removeAll()
+        qualityUpgrades?.shutdown()
+        qualityUpgrades = nil
+        engine.delegate = nil
+        engine.sourceRecovery = nil
+        engine.shutdown()
+        // Finish issuing any already-scheduled read-ahead plans before clearing them; otherwise
+        // a late task could start writing into a test's directory after it has been removed.
+        await readAheadJob?.value
+        readAheadJob = nil
+        if let cache = sources.cache {
+            await cache.cancelPrefetch()
+            await cache.flush()
+        }
+        observers.removeAll()
+    }
+
     // MARK: - What the UI reads
 
     var queueState: PlaybackQueueState { queue.state }

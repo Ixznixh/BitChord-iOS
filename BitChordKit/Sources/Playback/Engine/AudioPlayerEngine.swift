@@ -307,6 +307,10 @@ public final class AudioPlayerEngine {
     /// Stops playback and releases the players, the system registrations and every background task.
     /// The engine is unusable afterwards.
     public func shutdown() {
+        // Invalidate in-flight opens before cancelling: a resolver can finish in spite of
+        // cancellation, but an obsolete generation must not install an item on a dead deck.
+        loadGeneration += 1
+        preloadGeneration += 1
         checkpoint()
         cancelSwap()
         crossfade.release()

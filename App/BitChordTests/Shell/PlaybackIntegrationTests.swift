@@ -1228,28 +1228,45 @@ final class QualityUpgradeWiringTests: XCTestCase {
     /// ``PlayerController/currentStream`` for the copy playing and it must be nil until it resolves.
     func testAdvancingNeverLeavesThePreviousTracksStreamShowing() async throws {
         let harness = PlayerHarness(test: self)
-        let first = try harness.song("prevStreamA", seconds: 2)
+        let first = try harness.song("prevStreamA", seconds: 20)
         let second = try harness.song("prevStreamB", seconds: 8)
-        // Longer than the first track: the advance happens well before the second row resolves, so
-        // there is a real window in which nothing is known for it.
-        harness.resolver.delay(second.videoId, by: .seconds(4))
+        // Hold the next resolver until we have observed the actual advance. A fixed delay
+        // can expire before the first AVPlayer opens on a loaded simulator.
+        let gate = harness.resolver.gate(second.videoId)
+        defer { gate.open() }
 
         harness.player.play([first, second], startAt: 0)
-        await waitUntil("the first track's stream is current") {
+        await waitUntil("the first track's stream is current", timeout: 45) {
             harness.engine.isPlaying && harness.player.currentSong?.videoId == first.videoId && harness.player.currentStream != nil
         }
+        guard harness.engine.isPlaying, harness.player.currentSong?.videoId == first.videoId else {
+            return XCTFail("the first track did not start")
+        }
         let firstStream = try XCTUnwrap(harness.player.currentStream)
-        await waitUntil("the next item is preloaded") { harness.engine.upcomingItem?.song?.videoId == second.videoId }
+        await waitUntil("the next item is preloaded", timeout: 30) { harness.engine.upcomingItem?.song?.videoId == second.videoId }
+        guard harness.engine.upcomingItem?.song?.videoId == second.videoId else {
+            return XCTFail("the next track was not queued")
+        }
 
-        // Let the first track run out: a gapless advance the queue follows, not a skip.
-        harness.player.seek(to: 1.8)
-        await waitUntil("the second track is current") { harness.engine.currentItem?.song?.videoId == second.videoId }
+        // Let the first track run out naturally: a gapless advance the queue follows, not a skip.
+        harness.player.seek(to: 19.8)
+        await waitUntil("the second track is current", timeout: 45) {
+            harness.engine.currentItem?.song?.videoId == second.videoId &&
+                harness.player.currentSong?.videoId == second.videoId
+        }
+        guard harness.engine.currentItem?.song?.videoId == second.videoId,
+              harness.player.currentSong?.videoId == second.videoId else {
+            return XCTFail("the engine and queue did not advance")
+        }
 
         XCTAssertNotEqual(harness.player.currentStream?.url, firstStream.url, "the previous track's stream never describes the new one")
         XCTAssertNil(harness.player.currentStream, "nothing has resolved for the second row yet")
-        await waitUntil("the second row's stream arrives") { harness.player.currentStream != nil }
+        gate.open()
+        await waitUntil("the second row's stream arrives", timeout: 30) { harness.player.currentStream != nil }
         let currentID = try XCTUnwrap(harness.engine.currentItem?.id)
-        XCTAssertEqual(harness.player.currentStream?.url, harness.player.sources.facts.stream(for: currentID)?.url)
+        let currentStream = try XCTUnwrap(harness.player.currentStream)
+        XCTAssertNotEqual(currentStream.url, firstStream.url)
+        XCTAssertEqual(currentStream.url, harness.player.sources.facts.stream(for: currentID)?.url)
     }
 
     /// The engine moved on by itself onto an item the queue no longer names next (the queue changed

@@ -210,6 +210,17 @@ final class QualityUpgradeController {
 
     @ObservationIgnored private var usesDefaultProof = false
 
+    /// Cancels a discarded player's pending proof/swap and its network observer.
+    func shutdown() {
+        job?.cancel()
+        connectionWatch?.cancel()
+        job = nil
+        jobVideoId = nil
+        candidate = nil
+        connectionWatch = nil
+        player = nil
+    }
+
     // MARK: Player hooks
 
     /// The playing row's stream resolved. A stream that came back below the request (a ranked
