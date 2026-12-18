@@ -14,6 +14,7 @@ enum SpotifyImport {
     enum Failure: Error {
         /// None of the songs were found.
         case noneMatched
+        case accountChanged
     }
 
     /// Languages whose mark on a candidate counts against it when another one was asked for.
@@ -102,19 +103,38 @@ enum SpotifyImport {
     static func addInBatches(_ songs: [Song], add: ([String]) async throws -> Void,
                              pause: () async -> Void) async -> [Song] {
         var landed: [Song] = []
-        for start in stride(from: 0, to: songs.count, by: 50) {
+        // A transport failure can mean the write committed before its response was lost.
+        // Never retry it blindly, nor write after the account or cancellation gate trips.
+        func uncertain(_ error: Error) -> Bool {
+            error is URLError || error is CancellationError || error is YouTubeNetworkError
+        }
+        batches: for start in stride(from: 0, to: songs.count, by: 50) {
+            guard !Task.isCancelled else { break }
             let batch = Array(songs[start..<min(start + 50, songs.count)])
-            if (try? await add(batch.map(\.videoId))) != nil {
+            do {
+                try await add(batch.map(\.videoId))
                 landed += batch
                 continue
+            } catch {
+                if uncertain(error) { break }
             }
             await pause()
-            if (try? await add(batch.map(\.videoId))) != nil {
+            guard !Task.isCancelled else { break }
+            do {
+                try await add(batch.map(\.videoId))
                 landed += batch
                 continue
+            } catch {
+                if uncertain(error) { break }
             }
             for song in batch {
-                if (try? await add([song.videoId])) != nil { landed.append(song) }
+                guard !Task.isCancelled else { break batches }
+                do {
+                    try await add([song.videoId])
+                    landed.append(song)
+                } catch {
+                    if uncertain(error) { break batches }
+                }
             }
         }
         return landed
@@ -131,7 +151,12 @@ enum SpotifyImport {
     static func run(_ playlist: SpotifyPlaylistImporter.Playlist, language: String? = nil, privacy: PlaylistPrivacy,
                     store: CollectionsStore, search: @escaping Search, progress: (Int, Int) -> Void,
                     open: (BrowseItem) -> Void) async throws -> [Track] {
+        let originalListener = store.service.listenerKey
+        let originalSignedIn = store.service.isSignedIn
         let matched = try await matchAll(playlist.tracks, language: language, search: search, progress: progress)
+        try Task.checkCancellation()
+        guard originalListener == store.service.listenerKey,
+              originalSignedIn == store.service.isSignedIn else { throw Failure.accountChanged }
         var seen = Set<String>()
         let found = matched.map { song in song.flatMap { seen.insert($0.videoId).inserted ? $0 : nil } }
         let songs = found.compactMap { $0 }
@@ -140,6 +165,9 @@ enum SpotifyImport {
         guard let made = await store.createPlaylist(title: playlist.name, privacy: privacy, songs: songs, addRest: { rest, add in
             await SpotifyImport.addInBatches(rest, add: add, pause: { _ = try? await Task.sleep(for: .seconds(1)) })
         }) else {
+            try Task.checkCancellation()
+            guard originalListener == store.service.listenerKey,
+                  originalSignedIn == store.service.isSignedIn else { throw Failure.accountChanged }
             let saved = store.saveDevicePlaylist(title: playlist.name, songs: matched.compactMap { $0 })
             store.notify(wasSignedIn ? L10n.spotifyImportLocalFallback(saved.title) : L10n.spotifyImportDone(saved.title), AppSymbol.playlistAdd)
             open(saved.browseItem)
@@ -158,6 +186,7 @@ enum SpotifyImport {
         case SpotifyPlaylistImporter.ImportError.invalidLink: return L10n.spotifyImportInvalid
         case SpotifyPlaylistImporter.ImportError.emptyPlaylist: return L10n.spotifyImportFailed(L10n.spotifyImportEmptyPlaylist)
         case Failure.noneMatched: return L10n.spotifyImportFailed(L10n.spotifyImportNone)
+        case Failure.accountChanged: return L10n.spotifyImportAccountChanged
         case is YouTubeNetworkError: return L10n.spotifyImportFailed(L10n.youtubeNetworkLimited)
         case is URLError: return L10n.spotifyImportFailed(error.localizedDescription)
         default: return L10n.spotifyImportFailed(L10n.somethingWentWrong)

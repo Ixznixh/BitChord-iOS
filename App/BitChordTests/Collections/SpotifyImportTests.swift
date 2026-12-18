@@ -301,6 +301,19 @@ final class SpotifyImportTests: XCTestCase {
         XCTAssertEqual(playlist, expected)
     }
 
+    func testLostWriteResponseIsNotRetried() async {
+        let songs = ["a", "b"].map { Song(videoId: $0, title: "", artist: "") }
+        var writes = 0
+        var pauses = 0
+        let landed = await SpotifyImport.addInBatches(songs, add: { _ in
+            writes += 1
+            throw URLError(.networkConnectionLost)
+        }, pause: { pauses += 1 })
+        XCTAssertTrue(landed.isEmpty)
+        XCTAssertEqual(writes, 1)
+        XCTAssertEqual(pauses, 0)
+    }
+
     func testSongsPast50GoInBatchesOf50() async {
         let songs = (1...120).map { Song(videoId: "s\($0)", title: "", artist: "") }
         var sent: [Int] = []

@@ -120,19 +120,28 @@ public enum LRCFormat {
     ///
     /// Empty for a plain line, which is what keeps `isWordSynced` honest — a line-synced
     /// source stays line-synced through this.
-    static func wordRuns(_ body: String, finalEnd: Int? = nil) -> [LyricWord] {
+    static func wordRuns(_ body: String, finalEnd: Int? = nil, shiftMs: Int = 0) -> [LyricWord] {
+        let body = body.kTrimmedEnd
         let marks = wordStamp.allMatches(in: body)
         if marks.isEmpty { return [] }
         let runs = marks.enumerated().map { index, mark -> (Int, String) in
             let until = marks.kGet(index + 1)?.start ?? body.kLength
             return (
-                milliseconds(mark.groupValues[1], mark.groupValues[2], mark.groupValues[3]),
+                milliseconds(mark.groupValues[1], mark.groupValues[2], mark.groupValues[3]) + shiftMs,
                 body.kSubstring(mark.end, until)
             )
         }
         // Paired stamps close a syllable and open the next one. Join only that paired
         // representation, preserving normal A2 providers that omit spaces between words.
         let paired = runs.dropLast().dropFirst().contains { $0.1.isEmpty }
+        // The common format declares boundaries by whitespace. The paired format has empty
+        // close/open stamps between syllables, so it needs the explicit handling below.
+        if !paired {
+            return gluedWords(runs.enumerated().map { index, run in
+                TimedRun(startMs: run.0, endMs: runs.kGet(index + 1)?.0 ?? finalEnd ?? run.0,
+                         raw: EnhancedLRC.decodeEntities(run.1))
+            })
+        }
         var words: [LyricWord] = []
         var previousSeparated = true
         for (index, run) in runs.enumerated() {

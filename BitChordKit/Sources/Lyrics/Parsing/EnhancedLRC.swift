@@ -53,9 +53,9 @@ enum EnhancedLRC {
             // zero, or its sweep never runs.
             let lineEnd = rows.kGet(index + 1)?.timeMs ?? (row.words[row.words.count - 1].startMs + tailMs)
 
-            let words = gluedWords(row.words.enumerated().map { i, run in
-                TimedRun(startMs: run.startMs, endMs: row.words.kGet(i + 1)?.startMs ?? lineEnd, raw: run.raw)
-            })
+            let originalStart = word.allMatches(in: row.plain).first.map(stamp) ?? row.timeMs
+            let shift = (row.words.first?.startMs ?? originalStart) - originalStart
+            let words = LRCFormat.wordRuns(row.plain, finalEnd: lineEnd, shiftMs: shift)
             guard let first = words.first else { return nil }
             var lead = LyricLine(
                 timeMs: min(row.timeMs, first.startMs),
