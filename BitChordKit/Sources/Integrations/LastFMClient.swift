@@ -240,9 +240,13 @@ public actor LastFMClient {
         let ask = ask ?? { try await self.fetchSession(token: $0) }
         let deadline = ContinuousClock.now + timeLimit
         while true {
+            try Task.checkCancellation()
             do {
-                return try await ask(token)
+                let info = try await ask(token)
+                try Task.checkCancellation()
+                return info
             } catch {
+                try Task.checkCancellation()
                 if !Self.isAwaitingApproval(error) { throw error }
             }
             if ContinuousClock.now + pollGap > deadline {
@@ -257,9 +261,12 @@ public actor LastFMClient {
     /// a network failure, which is exactly what switching between the page and the app causes.
     public static func isAwaitingApproval(_ error: Error?) -> Bool {
         guard let error else { return false }
-        guard let lastfm = error as? LastFMError else { return true }
+        guard let lastfm = error as? LastFMError else {
+            guard let network = error as? URLError else { return false }
+            return network.code != .cancelled
+        }
         switch lastfm.code {
-        case LastFMError.tokenUnauthorizedCode, 8, 11, 16, 500 ... 599:
+        case LastFMError.tokenUnauthorizedCode, 8, 11, 16, 429, 500 ... 599:
             return true
         default:
             return false
