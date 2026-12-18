@@ -76,7 +76,7 @@ struct AppShell: View {
             .task(id: crashReports.isAsking && !showsWelcome) {
                 if !showsWelcome { await crashReports.ask() }
             }
-            .task { updateNotice.checkOnce() }
+            .task { _ = updateNotice.checkOnce() }
             .task(id: updateIsDue) {
                 if updateIsDue { await updateNotice.showOnce(in: model.router) }
             }

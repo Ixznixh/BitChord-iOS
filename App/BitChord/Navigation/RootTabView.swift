@@ -1,4 +1,5 @@
 import BitChordCore
+import Downloads
 import SwiftUI
 
 // Ports the scaffold of MainActivity.kt: four tabs (FloatingBottomBar), each with its own page
@@ -61,11 +62,11 @@ struct RootTabView: View {
         if #available(iOS 26.1, *) {
             baseLiquidGlassTabView
                 .tabBarMinimizeBehavior(.onScrollDown)
-                .tabViewBottomAccessory(isEnabled: player.currentSong != nil) {
+                .tabViewBottomAccessory(isEnabled: player.currentSong != nil && router.sheet == nil) {
                     LiquidGlassMiniPlayerAccessory(tab: router.selectedTab)
                 }
         } else if #available(iOS 26.0, *) {
-            if player.currentSong != nil {
+            if player.currentSong != nil && router.sheet == nil {
                 baseLiquidGlassTabView
                     .tabBarMinimizeBehavior(.onScrollDown)
                     .tabViewBottomAccessory {
@@ -296,12 +297,16 @@ struct RouteDestination: View {
 /// The view for a sheet.
 struct SheetDestination: View {
     let sheet: AppSheet
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         switch sheet {
         case .songActions(let song):
             SongActionsSheet(song: song)
                 .presentationDetents([.medium, .large])
+        case .snapchatShare(let song):
+            SnapchatShareSheet(song: song, allowCanvasLookup: song.localUri == nil ||
+                (LocalMusicImporter.isImportedID(song.videoId) && model.network.status.isOnline))
         case .browseActions(let item):
             BrowseActionsSheet(item: item)
                 .presentationDetents([.medium, .large])

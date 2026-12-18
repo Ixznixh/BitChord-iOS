@@ -13,17 +13,25 @@ final class AppUpdateNotice {
     private(set) var available: AppUpdate?
     private var wasShown = false
     private var started = false
+    private let fetchUpdate: @MainActor (String, String, URLSession) async throws -> AppUpdate?
+
+    init(fetchUpdate: @escaping @MainActor (String, String, URLSession) async throws -> AppUpdate? = { version, build, session in
+        try await AppUpdate.fetch(currentVersion: version, currentBuild: build, session: session)
+    }) {
+        self.fetchUpdate = fetchUpdate
+    }
 
     var isWaitingToShow: Bool { available != nil && !wasShown }
 
     /// The delay lets the shell render and queue restoration start before optional network work.
+    @discardableResult
     func checkOnce(after delay: Duration = .seconds(3), session: URLSession = BitChordHTTP.session,
-                   launch: AppLaunchOptions = .current) {
+                   launch: AppLaunchOptions = .current) -> Task<Void, Never>? {
         // A UI test launch checks nothing, so a release can't cover what the test drives.
-        guard !started, !launch.isUITest else { return }
+        guard !started, !launch.isUITest else { return nil }
         started = true
         // The process owns this task so replacing the shell cannot cancel the launch's check.
-        Task(priority: .background) { await check(after: delay, session: session) }
+        return Task(priority: .background) { await check(after: delay, session: session) }
     }
 
     private func check(after delay: Duration, session: URLSession) async {
@@ -31,7 +39,7 @@ final class AppUpdateNotice {
             try await Task.sleep(for: delay)
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
             let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-            available = try await AppUpdate.fetch(currentVersion: version, currentBuild: build, session: session)
+            available = try await fetchUpdate(version, build, session)
         } catch {
             DiagnosticLog.shared.record(.warning, category: "AppUpdate", track: nil,
                                         message: "Update check failed (\(type(of: error)))")

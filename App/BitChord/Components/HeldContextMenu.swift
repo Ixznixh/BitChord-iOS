@@ -32,6 +32,7 @@ enum SongMenuRow: Hashable {
     case openArtist
     case songInfo
     case share
+    case snapchatShare
 
     var label: String {
         switch self {
@@ -47,6 +48,7 @@ enum SongMenuRow: Hashable {
         case .openArtist: return L10n.openArtist
         case .songInfo: return L10n.songInfo
         case .share: return L10n.share
+        case .snapchatShare: return L10n.shareToSnapchat
         }
     }
 }
@@ -106,6 +108,8 @@ enum SongMenuModel {
         if input.hasShareLink && !input.isOffline {
             rows += [.songInfo, .share]
         }
+        // Like the sheet, the Snapchat card also works with a local file.
+        rows.append(.snapchatShare)
         return rows
     }
 
@@ -398,6 +402,11 @@ private struct SongContextMenuModifier: ViewModifier {
             }
         case .songInfo:
             Button { model.router.present(.songInfo(song)) } label: { Label(row.label, systemImage: "info.circle") }
+        case .snapchatShare:
+            Button {
+                Haptics.shared.play(.tap)
+                model.router.present(.snapchatShare(song))
+            } label: { Label(row.label, systemImage: "square.and.arrow.up") }
         case .share:
             if let url = DetailText.shareURL(videoId: song.videoId) {
                 ShareLink(item: url, subject: Text(song.title)) {

@@ -30,7 +30,7 @@ final class SongMenuRowsTests: XCTestCase {
     func testAHeldOnlineSongCarriesTheSheetRowsInOrder() {
         XCTAssertEqual(labels(input()), [
             L10n.like, L10n.dislike, L10n.addToPlaylist, L10n.download, L10n.startRadio,
-            L10n.playNext, L10n.addToQueue, L10n.openAlbum, L10n.openArtist, L10n.songInfo, L10n.share,
+            L10n.playNext, L10n.addToQueue, L10n.openAlbum, L10n.openArtist, L10n.songInfo, L10n.share, L10n.shareToSnapchat,
         ])
     }
 
@@ -50,19 +50,19 @@ final class SongMenuRowsTests: XCTestCase {
     /// Signed out, nothing that writes to the account is offered; the rest of the menu stays.
     func testSignedOutOffersNothingThatWritesToTheAccount() {
         XCTAssertEqual(labels(input(signedIn: false)), [
-            L10n.download, L10n.startRadio, L10n.playNext, L10n.addToQueue, L10n.openAlbum, L10n.openArtist, L10n.songInfo, L10n.share,
+            L10n.download, L10n.startRadio, L10n.playNext, L10n.addToQueue, L10n.openAlbum, L10n.openArtist, L10n.songInfo, L10n.share, L10n.shareToSnapchat,
         ])
     }
 
     /// A song that is a file on the device has nothing to rate, save, fetch or share a link for.
     /// The model works that out from the song itself, as the sheet does.
-    func testASongOnTheDeviceOffersNoShare() {
+    func testASongOnTheDeviceOffersSnapchatCardButNoYouTubeShareLink() {
         var song = CollectionsFixtures.song("local1", "Veridis Quo")
         song.localUri = "file:///music/veridis-quo.m4a"
         song.artistId = nil
         let (model, _, _) = makeCollectionsTestModel(self)
         let rows = SongMenuModel.rows(SongMenuModel.input(of: song, model: model, player: model.player))
-        XCTAssertEqual(rows.map(\.label), [L10n.startRadio, L10n.playNext, L10n.addToQueue])
+        XCTAssertEqual(rows.map(\.label), [L10n.startRadio, L10n.playNext, L10n.addToQueue, L10n.shareToSnapchat])
     }
 
     /// The download row follows the download's whole life, with the value the sheet draws beside it.

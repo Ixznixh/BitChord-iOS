@@ -1,5 +1,6 @@
 import CoreImage
 import XCTest
+import Vision
 @testable import ListenTogether
 
 /// The QR matrix the UI draws: deterministic, square, with intact finder patterns in three
@@ -47,25 +48,38 @@ final class PartyInviteQRMatrixTests: XCTestCase {
         let scale = 8
         let quiet = 4
         let side = (matrix.dimension + quiet * 2) * scale
-        var pixels = [UInt8](repeating: 255, count: side * side)
+        var pixels = [UInt8](repeating: 255, count: side * side * 4)
         for y in 0 ..< matrix.dimension {
             for x in 0 ..< matrix.dimension where matrix.isSet(x: x, y: y) {
                 for dy in 0 ..< scale {
                     for dx in 0 ..< scale {
-                        pixels[((y + quiet) * scale + dy) * side + (x + quiet) * scale + dx] = 0
+                        let offset = (((y + quiet) * scale + dy) * side + (x + quiet) * scale + dx) * 4
+                        pixels[offset] = 0
+                        pixels[offset + 1] = 0
+                        pixels[offset + 2] = 0
                     }
                 }
             }
         }
         let provider = try XCTUnwrap(CGDataProvider(data: Data(pixels) as CFData))
         let image = try XCTUnwrap(CGImage(
-            width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: side,
-            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+            width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo.byteOrder32Big.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue)),
             provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
         let detector = try XCTUnwrap(CIDetector(
-            ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]))
+            ofType: CIDetectorTypeQRCode, context: CIContext(options: [.useSoftwareRenderer: true]),
+            options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]))
         let found = detector.features(in: CIImage(cgImage: image)).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
-        XCTAssertEqual([content], found)
+        if found.isEmpty {
+            // Core Image's detector can fail to render on headless simulator GPUs.
+            // Require a real decode using the independent Vision barcode scanner.
+            let request = VNDetectBarcodesRequest()
+            request.symbologies = [.qr]
+            try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+            XCTAssertEqual([content], (request.results ?? []).compactMap(\.payloadStringValue))
+        } else {
+            XCTAssertEqual([content], found)
+        }
     }
 
     func testDeterministic() {

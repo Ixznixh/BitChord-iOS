@@ -31,6 +31,8 @@ public struct PartyInviteQRMatrix: Hashable, Sendable {
         rows.reduce(0) { $0 + $1.reduce(0) { $0 + ($1 ? 1 : 0) } }
     }
 
+    private static let renderContext = CIContext(options: [.useSoftwareRenderer: true])
+
     /// Encodes `content` into modules. Returns nil for blank content or an encoder failure.
     public static func make(content: String) -> PartyInviteQRMatrix? {
         guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -45,8 +47,10 @@ public struct PartyInviteQRMatrix: Hashable, Sendable {
         let extent = output.extent.integral
         guard extent.width >= 21, extent.width == extent.height else { return nil }
         let dimension = Int(extent.width)
-        let context = CIContext(options: [.useSoftwareRenderer: true])
-        guard let cgImage = context.createCGImage(output, from: extent) else { return nil }
+        // Specify the pixel layout: sampling an unspecified provider layout can read alpha
+        // or a padded component instead of luminance on different simulator renderers.
+        guard let cgImage = renderContext.createCGImage(output, from: extent, format: .RGBA8,
+                                                       colorSpace: CGColorSpaceCreateDeviceRGB()) else { return nil }
         guard let provider = cgImage.dataProvider,
               let cgData = provider.data,
               let ptr = CFDataGetBytePtr(cgData)

@@ -1,19 +1,34 @@
+import Foundation
+import UIKit
 import XCTest
 import BitChordCore
 @testable import BitChord
 
 @MainActor
 final class AppUpdateNoticeTests: XCTestCase {
-    /// A launch whose one check has found a newer release.
-    private func launch() async -> (notice: AppUpdateNotice, checks: HTTPRecordingStub) {
-        let stub = HTTPRecordingStub { _ in
-            .json(#"{"apps":[{"versions":[{"version":"999.0","buildVersion":"9","localizedDescription":"Fixes"}]}]}"#)
+    /// The transport and parsing are exercised by AppUpdateTests. Here a deterministic
+    /// source isolates the notice's launch and presentation rules from URLProtocol routing.
+    @MainActor
+    private final class UpdateSource {
+        private(set) var requests = 0
+
+        func fetch(version: String, build: String, session: URLSession) async throws -> AppUpdate? {
+            requests += 1
+            let data = Data(#"{"apps":[{"versions":[{"version":"999.0","buildVersion":"9","localizedDescription":"Fixes"}]}]}"#.utf8)
+            return try AppUpdate.available(in: data, currentVersion: version, currentBuild: build)
         }
-        let notice = AppUpdateNotice()
-        notice.checkOnce(after: .zero, session: stub.session)
-        notice.checkOnce(after: .zero, session: stub.session)
-        await waitUntil("the release is found") { notice.available != nil }
-        return (notice, stub)
+    }
+
+    /// A launch whose one check has found a newer release.
+    private func launch() async -> (notice: AppUpdateNotice, checks: UpdateSource) {
+        let source = UpdateSource()
+        let notice = AppUpdateNotice(fetchUpdate: source.fetch)
+        let task = notice.checkOnce(after: .zero, launch: AppLaunchOptions())
+        XCTAssertNotNil(task)
+        XCTAssertNil(notice.checkOnce(after: .zero, launch: AppLaunchOptions()))
+        await task?.value
+        XCTAssertNotNil(notice.available, "the release is found")
+        return (notice, source)
     }
 
     private func makeScreen() -> UIViewController {
@@ -39,7 +54,7 @@ final class AppUpdateNoticeTests: XCTestCase {
 
         notice.present(in: router)
         XCTAssertEqual(router.sheet, .update(update))
-        XCTAssertEqual(checks.requests.count, 1, "one check a launch")
+        XCTAssertEqual(checks.requests, 1, "one check a launch")
 
         let next = await launch().notice
         XCTAssertTrue(next.isWaitingToShow, "the next launch offers it again")
@@ -56,14 +71,15 @@ final class AppUpdateNoticeTests: XCTestCase {
 
     /// A UI test launch checks nothing, so a release can't cover what the test drives.
     func testAUITestLaunchChecksNothing() async {
-        let answer = #"{"apps":[{"versions":[{"version":"999.0","buildVersion":"9","localizedDescription":"Fixes"}]}]}"#
-        let uiTest = HTTPRecordingStub { _ in .json(answer) }
-        let normal = HTTPRecordingStub { _ in .json(answer) }
-        let notice = AppUpdateNotice()
-        notice.checkOnce(after: .zero, session: uiTest.session, launch: AppLaunchOptions(isUITest: true))
-        notice.checkOnce(after: .zero, session: normal.session, launch: AppLaunchOptions())
-        await waitUntil("one of the launches checks") { !uiTest.requests.isEmpty || !normal.requests.isEmpty }
-        XCTAssertTrue(uiTest.requests.isEmpty, "a UI test launch asks the update source nothing")
+        let source = UpdateSource()
+        let notice = AppUpdateNotice(fetchUpdate: source.fetch)
+        XCTAssertNil(notice.checkOnce(after: .zero, launch: AppLaunchOptions(isUITest: true)))
+        XCTAssertEqual(source.requests, 0, "a UI test launch asks the update source nothing")
+        let normal = notice.checkOnce(after: .zero, launch: AppLaunchOptions())
+        XCTAssertNotNil(normal)
+        await normal?.value
+        XCTAssertEqual(source.requests, 1)
+        XCTAssertNotNil(notice.available)
     }
 
     /// 1.0.2's alert saved the build on Later and on Download, and hid it from then on.

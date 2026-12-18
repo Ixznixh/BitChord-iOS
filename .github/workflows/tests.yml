@@ -156,6 +156,36 @@ jobs:
           fi
           echo "build-for-testing succeeded."
 
+      # Run media-heavy suites on a freshly booted simulator before the app tests.
+      # The full run later excludes these targets only after this step has passed.
+      - name: Isolated media regression
+        if: inputs.only_testing == ''
+        run: |
+          set -euo pipefail
+          XCTESTRUN=$(find .derived-ci/Build/Products -maxdepth 1 -name 'BitChord_BitChord_*.xctestrun' | head -1)
+          test -n "$XCTESTRUN"
+          xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -resultBundlePath "$RUNNER_TEMP/MediaRegression.xcresult" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+            -maximum-test-execution-time-allowance 180 \
+            -retry-tests-on-failure -test-iterations 2 \
+            -collect-test-diagnostics never \
+            -only-testing:DownloadsTests \
+            -only-testing:SourcesTests \
+            -only-testing:AudioCacheTests \
+            -only-testing:PlaybackPolicyTests \
+            2>&1 | tee "$RUNNER_TEMP/media.log" | xcbeautify --is-ci --renderer github-actions
+          echo "MEDIA_VALIDATED=1" >> "$GITHUB_ENV"
+
+      - name: Reset simulator services before app regression
+        if: env.MEDIA_VALIDATED == '1'
+        run: |
+          set -euo pipefail
+          xcrun simctl shutdown "$SIM_UDID"
+          xcrun simctl boot "$SIM_UDID"
+          xcrun simctl bootstatus "$SIM_UDID" -b > /dev/null
+
       # Run the previously failing suites first on PRs, reusing the same compiled tests.
       # If a regression persists after the existing retry policy, stop before the long full run.
       - name: Targeted playback and login regression
@@ -178,6 +208,10 @@ jobs:
             -only-testing:StreamResolutionTests/StreamResolverTests \
             -only-testing:LyricsTests/LRCParsingTests \
             -only-testing:BitChordTests/SourcesScreenModelTests \
+            -only-testing:BitChordTests/AppUpdateNoticeTests \
+            -only-testing:BitChordTests/HeldMenuAndSheetAgreementTests \
+            -only-testing:BitChordTests/MiniPlayerTests \
+            -only-testing:ListenTogetherTests/PartyInviteQRMatrixTests \
             2>&1 | tee "$RUNNER_TEMP/targeted.log" | xcbeautify --is-ci --renderer github-actions
 
       # Each test may take 180 s; a failed test is retried once.
@@ -195,6 +229,11 @@ jobs:
                 EXTRA_ARGS+=("-only-testing:$target")
               fi
             done
+          elif [ "${MEDIA_VALIDATED:-0}" = 1 ]; then
+            # These complete targets already passed the isolated media step.
+            for target in DownloadsTests SourcesTests AudioCacheTests PlaybackPolicyTests; do
+              EXTRA_ARGS+=("-skip-testing:$target")
+            done
           fi
           STATUS=0
           xcodebuild test-without-building -xctestrun "$XCTESTRUN" \
@@ -208,6 +247,7 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/test.log" | xcbeautify --is-ci --renderer github-actions || STATUS=$?
           echo "=== Suite Execution Summary ==="
           grep -E "(Test Suite '.*' (passed|failed)|Executed [0-9]+ tests|\*\* TEST (SUCCEEDED|FAILED) \*\*|Failing tests:|failed \(|skipped \()" "$RUNNER_TEMP/test.log" | tail -n 120 || true
+          grep -n -E '(: error:|exceeded execution time allowance)' "$RUNNER_TEMP/test.log" | tail -n 120 || true
           exit "$STATUS"
 
       - name: Upload test results
@@ -223,6 +263,7 @@ jobs:
             ${{ runner.temp }}/build.log
             ${{ runner.temp }}/test.log
             ${{ runner.temp }}/targeted.log
+            ${{ runner.temp }}/media.log
           if-no-files-found: ignore
           retention-days: 7
 
