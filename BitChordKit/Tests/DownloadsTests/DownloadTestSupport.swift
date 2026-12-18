@@ -33,6 +33,12 @@ enum TestAudio {
         ])
     }
 
+    /// A raw FLAC stream (`fLaC` first), checked in for the PlaybackPolicy tests. ``flac(seconds:at:)``
+    /// is decodable audio, but the simulator's encoder does not write it as a raw FLAC stream.
+    static let flacFixture = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .appending(path: "PlaybackPolicyTests/Fixtures/audio/flac_24_96.flac")
+
     /// A 16-bit PCM WAV.
     static func wav(seconds: Double = 2, at url: URL) throws -> URL {
         try write(url, seconds: seconds, settings: [
@@ -55,9 +61,11 @@ enum TestAudio {
             let samples = buffer.floatChannelData![channel]
             for i in 0..<Int(frames) { samples[i] = sin(Float(i) * 2 * .pi * 440 / 44_100) * 0.3 }
         }
-        do {
+        // Closed before returning, so the caller reads a finished file.
+        try autoreleasepool {
             let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
             try file.write(from: buffer)
+            if #available(iOS 18, macOS 15, *) { file.close() }
         }
         return url
     }
@@ -88,11 +96,22 @@ enum TestAudio {
         guard reader.startReading(), writer.startWriting() else {
             throw writer.error ?? reader.error ?? DownloadError("could not start segmenting")
         }
+        defer {
+            if writer.status == .writing { writer.cancelWriting() }
+            if reader.status == .reading { reader.cancelReading() }
+        }
         writer.startSession(atSourceTime: .zero)
         while let sample = output.copyNextSampleBuffer() {
-            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
-            input.append(sample)
+            let deadline = Date().addingTimeInterval(20)
+            while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing, Date() < deadline else {
+                    throw writer.error ?? URLError(.timedOut)
+                }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            guard input.append(sample) else { throw writer.error ?? URLError(.cannotWriteToFile) }
         }
+        guard reader.status == .completed else { throw reader.error ?? URLError(.cannotDecodeContentData) }
         input.markAsFinished()
         await writer.finishWriting()
         if let error = writer.error { throw error }

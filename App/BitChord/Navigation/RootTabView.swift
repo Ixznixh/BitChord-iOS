@@ -1,4 +1,5 @@
 import BitChordCore
+import Downloads
 import SwiftUI
 
 // Ports the scaffold of MainActivity.kt: four tabs (FloatingBottomBar), each with its own page
@@ -16,7 +17,6 @@ struct RootTabView: View {
     @Environment(\.locale) private var locale
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var downloadsReady = false
-    @State private var showingOnboarding = false
 
     var body: some View {
         @Bindable var router = router
@@ -37,16 +37,6 @@ struct RootTabView: View {
         .onChange(of: player.currentSong == nil) { _, nothingLoaded in
             // The queue was cleared under an open player.
             if nothingLoaded { router.nowPlaying.close() }
-        }
-        .sheet(isPresented: $showingOnboarding) {
-            OnboardingScreen()
-                .interactiveDismissDisabled()
-        }
-        .onAppear {
-            if !settings.onboardingCompleted,
-               ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
-                showingOnboarding = true
-            }
         }
         .environment(\.downloadsReady, downloadsReady)
         // The account menu's answer for the identity requests act as (MainViewModel's
@@ -72,11 +62,11 @@ struct RootTabView: View {
         if #available(iOS 26.1, *) {
             baseLiquidGlassTabView
                 .tabBarMinimizeBehavior(.onScrollDown)
-                .tabViewBottomAccessory(isEnabled: player.currentSong != nil) {
+                .tabViewBottomAccessory(isEnabled: player.currentSong != nil && router.sheet == nil) {
                     LiquidGlassMiniPlayerAccessory(tab: router.selectedTab)
                 }
         } else if #available(iOS 26.0, *) {
-            if player.currentSong != nil {
+            if player.currentSong != nil && router.sheet == nil {
                 baseLiquidGlassTabView
                     .tabBarMinimizeBehavior(.onScrollDown)
                     .tabViewBottomAccessory {
@@ -219,20 +209,35 @@ private struct LiquidGlassMiniPlayerAccessory: View {
 }
 
 /// The queue notice and (on iOS < 26) the mini player, stacked above the tab bar.
+/// The queue notice and the mini player, stacked above the tab bar. Faded out while a sheet is
+/// up: the root's sheets are see-through and narrower than the mini player on iPad, so it would
+/// show through and beside them. Its space stays, so the page behind does not move.
 private struct BottomAccessory: View {
     let tab: AppTab
     var includesMiniPlayer = true
     @Environment(PlayerController.self) private var player
+    @Environment(AppRouter.self) private var router
 
     var body: some View {
+        let covered = router.sheet != nil
+        stack
+            .opacity(covered ? 0 : 1)
+            .allowsHitTesting(!covered)
+            .accessibilityHidden(covered)
+            .animation(.easeInOut(duration: 0.2), value: covered)
+    }
+
+    private var stack: some View {
         let showsMiniPlayer = includesMiniPlayer && player.currentSong != nil
-        VStack(spacing: 8) {
+        return VStack(spacing: 8) {
             if let notice = player.notice {
                 QueueNoticeView(notice: notice)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .task(id: notice.id) {
                         try? await Task.sleep(for: .seconds(2.5))
-                        guard player.notice?.id == notice.id else { return }
+                        // Every tab has this view: one off screen is cancelled, and must not clear the
+                        // notice the visible one has just put up.
+                        guard !Task.isCancelled, player.notice?.id == notice.id else { return }
                         withAnimation(.easeOut(duration: 0.25)) { player.notice = nil }
                     }
             }
@@ -275,10 +280,10 @@ struct RouteDestination: View {
             SourcesScreen()
         case .account:
             AccountScreen()
-        case .spotify:
-            SpotifyLibraryScreen()
         case .discord:
             DiscordScreen()
+        case .spotify:
+            SpotifyLibraryScreen()
         case .listenTogether:
             ListenTogetherScreen()
         case .replay:
@@ -292,17 +297,24 @@ struct RouteDestination: View {
 /// The view for a sheet.
 struct SheetDestination: View {
     let sheet: AppSheet
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         switch sheet {
         case .songActions(let song):
             SongActionsSheet(song: song)
                 .presentationDetents([.medium, .large])
+        case .snapchatShare(let song):
+            SnapchatShareSheet(song: song, allowCanvasLookup: song.localUri == nil ||
+                (LocalMusicImporter.isImportedID(song.videoId) && model.network.status.isOnline))
         case .browseActions(let item):
             BrowseActionsSheet(item: item)
                 .presentationDetents([.medium, .large])
         case .playlistPicker(let songs):
             PlaylistPickerSheet(songs: songs)
+                .presentationDetents([.medium, .large])
+        case .songInfo(let song):
+            SongInfoSheet(song: song)
                 .presentationDetents([.medium, .large])
         case .downloadManager:
             DownloadManagerSheet()
@@ -327,6 +339,8 @@ struct SheetDestination: View {
                 .presentationDetents([.large])
         case .partyInvite:
             NavigationStack { ListenTogetherScreen() }
+        case .update(let update):
+            UpdateSheet(update: update)
         }
     }
 }

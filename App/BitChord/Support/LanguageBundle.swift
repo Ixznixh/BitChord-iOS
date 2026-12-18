@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftUI
 
 /// The language the UI is shown in.
@@ -14,13 +15,22 @@ enum LanguageBundle {
     /// Every localization the app ships, in the order the language picker lists them.
     static let supported = ["en", "de", "es", "fr", "he", "hi", "id", "it", "ja", "ko", "pl", "pt", "ru", "th", "tr", "vi", "zh-Hans", "zh-Hant", "fa", "sv"]
 
+    /// Read once, then kept: every string lookup and layout-direction read in a SwiftUI body
+    /// goes through ``override``, and a preferences read each time showed up in an iPad freeze.
+    /// The setter below is the only writer of the key.
+    private static let cached = OSAllocatedUnfairLock(initialState: UserDefaults.standard.string(forKey: overrideKey))
+
     static var override: String? {
-        get { UserDefaults.standard.string(forKey: overrideKey) }
+        get { cached.withLock { $0 } }
         set {
-            if let newValue, supported.contains(newValue) {
-                UserDefaults.standard.set(newValue, forKey: overrideKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: overrideKey)
+            let code = newValue.flatMap { supported.contains($0) ? $0 : nil }
+            cached.withLock { cached in
+                cached = code
+                if let code {
+                    UserDefaults.standard.set(code, forKey: overrideKey)
+                } else {
+                    UserDefaults.standard.removeObject(forKey: overrideKey)
+                }
             }
         }
     }
@@ -46,6 +56,8 @@ enum LanguageBundle {
         let fallback = english.localizedString(forKey: key, value: key, table: table)
         return current.localizedString(forKey: key, value: fallback, table: table)
     }
+
+    static func text(_ key: String, table: String) -> String { localizedString(key, table: table) }
 
     /// Locale used for number formatting in localized strings.
     static var locale: Locale {

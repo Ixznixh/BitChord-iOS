@@ -16,12 +16,28 @@ public struct SpotifyLibraryPlaylist: Identifiable, Hashable, Sendable {
     }
 }
 
-/// A track inside a connected Spotify playlist or Liked Songs collection.
+/// A Spotify playlist page's pictures. Many of Spotify's own playlists have two more made for the
+/// page's header, with no name printed on them: `wide` (2660 x 1496, the desktop app's) and `tall`
+/// (750 x 760, for a phone). Other playlists have only their square cover.
+public struct SpotifyPlaylistArtwork: Equatable, Sendable {
+    public var cover: String?
+    public var wide: String?
+    public var tall: String?
+
+    public init(cover: String? = nil, wide: String? = nil, tall: String? = nil) {
+        self.cover = cover
+        self.wide = wide
+        self.tall = tall
+    }
+}
+
+/// A track of a connected Spotify playlist or of Liked Songs.
 public struct SpotifyLibraryTrack: Identifiable, Hashable, Sendable {
     public let id: String
     public let title: String
     public let artist: String
     public let album: String?
+    /// 0 when Spotify gave no length.
     public let durationMs: Int
     public let imageUrl: String?
 
@@ -32,11 +48,6 @@ public struct SpotifyLibraryTrack: Identifiable, Hashable, Sendable {
         self.album = album
         self.durationMs = durationMs
         self.imageUrl = imageUrl
-    }
-
-    /// Search query used to match the track on YouTube Music.
-    public var searchQuery: String {
-        artist.isEmpty ? title : "\(title) \(artist)"
     }
 }
 
@@ -78,7 +89,7 @@ public enum SpotifyLibraryError: LocalizedError, Equatable {
     }
 }
 
-/// Fetches the authenticated user's Spotify playlists and tracks via Spotify's
+/// Fetches the authenticated user's Spotify playlists via Spotify's
 /// Pathfinder GraphQL API using harvested web-player tokens (`SpotifyLibrary.kt`).
 public struct SpotifyLibrary: Sendable {
     public static let likedID = "liked"
@@ -116,8 +127,8 @@ public struct SpotifyLibrary: Sendable {
         ] + collected
     }
 
-    /// Returns every track of a playlist (or Liked Songs when `playlistId == SpotifyLibrary.likedID`),
-    /// invoking `onPage` after each page for progressive UI updates.
+    /// Every track of a playlist (Liked Songs when `playlistId` is `likedID`), however long.
+    /// `onPage` gets the running list after each page, so a long playlist fills in as it loads.
     public func tracks(
         playlistId: String,
         onPage: (@Sendable ([SpotifyLibraryTrack]) async -> Void)? = nil
@@ -127,12 +138,9 @@ public struct SpotifyLibrary: Sendable {
         var offset = 0
         while true {
             try Task.checkCancellation()
-            let (items, total, rawCount): ([SpotifyLibraryTrack], Int, Int)
-            if playlistId == Self.likedID {
-                (items, total, rawCount) = try await likedPage(headers: headers, offset: offset)
-            } else {
-                (items, total, rawCount) = try await trackPage(headers: headers, playlistId: playlistId, offset: offset)
-            }
+            let (items, total, rawCount) = try await (playlistId == Self.likedID
+                ? likedPage(headers: headers, offset: offset)
+                : trackPage(headers: headers, playlistId: playlistId, offset: offset))
             collected.append(contentsOf: items)
             offset += rawCount
             await onPage?(collected)
@@ -141,28 +149,30 @@ public struct SpotifyLibrary: Sendable {
         return collected
     }
 
-    private func playlistPage(headers: [String: String], offset: Int) async throws -> ([SpotifyLibraryPlaylist], Int, Int) {
+    /// The playlist's cover at its largest, and the pictures Spotify puts across the page's
+    /// header when the playlist has them. The library list only carries a thumbnail, which looks
+    /// soft across a playlist page's header, so the page asks for these once it opens.
+    public func artwork(playlistId: String) async throws -> SpotifyPlaylistArtwork {
+        if playlistId == Self.likedID { return SpotifyPlaylistArtwork(cover: Self.likedCover) }
         let variables: [String: Any] = [
-            "filters": ["Playlists"],
-            "order": NSNull(),
-            "textFilter": "",
-            "features": ["LIKED_SONGS", "YOUR_EPISODES_V2", "PRERELEASES", "EVENTS"],
-            "limit": 50,
-            "offset": offset,
-            "flatten": true,
-            "expandedFolders": [],
-            "folderUri": NSNull(),
-            "includeFoldersWhenFlattening": false,
+            "uri": "spotify:playlist:\(playlistId)",
+            "offset": 0,
+            "limit": 1,
+            "enableWatchFeedEntrypoint": false,
         ]
-        let root = try await gql(operation: "libraryV3", hash: Self.libraryHash, variables: variables, headers: headers)
-        return try Self.parsePlaylistPage(root: root)
+        let headers = try await authHeaders()
+        let root = try await gql(operation: "fetchPlaylist", hash: Self.playlistHash, variables: variables, headers: headers)
+        let playlist = (root["data"] as? [String: Any])?["playlistV2"] as? [String: Any]
+        let attributes = playlist?["attributes"] as? [[String: Any]]
+        func picture(_ key: String) -> String? {
+            let value = attributes?.first { $0["key"] as? String == key }?["value"] as? String
+            return value.flatMap { $0.hasPrefix("https://") ? $0 : nil }
+        }
+        return SpotifyPlaylistArtwork(cover: Self.largestCoverURL(from: playlist?["images"] as? [String: Any]),
+                                      wide: picture("header_image_url_desktop"), tall: picture("image_url"))
     }
 
-    private func trackPage(
-        headers: [String: String],
-        playlistId: String,
-        offset: Int
-    ) async throws -> ([SpotifyLibraryTrack], Int, Int) {
+    private func trackPage(headers: [String: String], playlistId: String, offset: Int) async throws -> ([SpotifyLibraryTrack], Int, Int) {
         let variables: [String: Any] = [
             "uri": "spotify:playlist:\(playlistId)",
             "offset": offset,
@@ -180,6 +190,23 @@ public struct SpotifyLibrary: Sendable {
         ]
         let root = try await gql(operation: "fetchLibraryTracks", hash: Self.likedHash, variables: variables, headers: headers)
         return try Self.parseLikedPage(root: root)
+    }
+
+    private func playlistPage(headers: [String: String], offset: Int) async throws -> ([SpotifyLibraryPlaylist], Int, Int) {
+        let variables: [String: Any] = [
+            "filters": ["Playlists"],
+            "order": NSNull(),
+            "textFilter": "",
+            "features": ["LIKED_SONGS", "YOUR_EPISODES_V2", "PRERELEASES", "EVENTS"],
+            "limit": 50,
+            "offset": offset,
+            "flatten": true,
+            "expandedFolders": [String](),
+            "folderUri": NSNull(),
+            "includeFoldersWhenFlattening": false,
+        ]
+        let root = try await gql(operation: "libraryV3", hash: Self.libraryHash, variables: variables, headers: headers)
+        return try Self.parsePlaylistPage(root: root)
     }
 
     private func authHeaders() async throws -> [String: String] {
@@ -251,20 +278,6 @@ public struct SpotifyLibrary: Sendable {
         return try parsePlaylistPage(root: root)
     }
 
-    public static func parseTrackPage(data: Data) throws -> ([SpotifyLibraryTrack], Int, Int) {
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw SpotifyLibraryError.emptyResponse("fetchPlaylist")
-        }
-        return try parseTrackPage(root: root)
-    }
-
-    public static func parseLikedPage(data: Data) throws -> ([SpotifyLibraryTrack], Int, Int) {
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw SpotifyLibraryError.emptyResponse("fetchLibraryTracks")
-        }
-        return try parseLikedPage(root: root)
-    }
-
     private static func parsePlaylistPage(root: [String: Any]) throws -> ([SpotifyLibraryPlaylist], Int, Int) {
         guard let dataObj = root["data"] as? [String: Any],
               let me = dataObj["me"] as? [String: Any],
@@ -291,6 +304,21 @@ public struct SpotifyLibrary: Sendable {
         return (items, total, rawItems.count)
     }
 
+    public static func parseTrackPage(data: Data) throws -> ([SpotifyLibraryTrack], Int, Int) {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw SpotifyLibraryError.emptyResponse("fetchPlaylist")
+        }
+        return try parseTrackPage(root: root)
+    }
+
+    public static func parseLikedPage(data: Data) throws -> ([SpotifyLibraryTrack], Int, Int) {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw SpotifyLibraryError.emptyResponse("fetchLibraryTracks")
+        }
+        return try parseLikedPage(root: root)
+    }
+
+    /// The tracks kept, the playlist's total, and how many entries the page held before filtering.
     private static func parseTrackPage(root: [String: Any]) throws -> ([SpotifyLibraryTrack], Int, Int) {
         guard let dataObj = root["data"] as? [String: Any],
               let playlistV2 = dataObj["playlistV2"] as? [String: Any],
@@ -310,6 +338,7 @@ public struct SpotifyLibrary: Sendable {
         return (items, total, rawItems.count)
     }
 
+    /// Liked Songs: `me.library.tracks`, each entry wrapping the track under `track`.
     private static func parseLikedPage(root: [String: Any]) throws -> ([SpotifyLibraryTrack], Int, Int) {
         guard let dataObj = root["data"] as? [String: Any],
               let me = dataObj["me"] as? [String: Any],
@@ -339,12 +368,16 @@ public struct SpotifyLibrary: Sendable {
             return name?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? name : nil
         }.joined(separator: ", ")
         let album = data["albumOfTrack"] as? [String: Any]
-        let albumName = album?["name"] as? String
         let durationObj = (data[durationKey] as? [String: Any]) ?? (data["duration"] as? [String: Any])
-        let durationMs = durationObj?["totalMilliseconds"] as? Int ?? 0
         let coverSources = (album?["coverArt"] as? [String: Any])?["sources"] as? [[String: Any]]
-        let imageUrl = coverSources?.last?["url"] as? String
-        return SpotifyLibraryTrack(id: id, title: title, artist: artist, album: albumName, durationMs: durationMs, imageUrl: imageUrl)
+        return SpotifyLibraryTrack(
+            id: id,
+            title: title,
+            artist: artist,
+            album: album?["name"] as? String,
+            durationMs: durationObj?["totalMilliseconds"] as? Int ?? 0,
+            imageUrl: coverSources?.compactMap { $0["url"] as? String }.last
+        )
     }
 
     private static func largestCoverURL(from images: [String: Any]?) -> String? {

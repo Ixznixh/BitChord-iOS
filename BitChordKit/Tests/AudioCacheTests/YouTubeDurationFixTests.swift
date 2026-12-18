@@ -209,11 +209,22 @@ func makeYouTubeShapedAAC(seconds: Double) async throws -> Data {
     let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
     reader.add(output)
     guard writer.startWriting(), reader.startReading() else { throw writer.error ?? reader.error ?? URLError(.cannotCreateFile) }
+    defer {
+        if writer.status == .writing { writer.cancelWriting() }
+        if reader.status == .reading { reader.cancelReading() }
+    }
     writer.startSession(atSourceTime: .zero)
     while let sample = output.copyNextSampleBuffer() {
-        while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(1)) }
-        input.append(sample)
+        let deadline = Date().addingTimeInterval(20)
+        while !input.isReadyForMoreMediaData {
+            guard writer.status == .writing, Date() < deadline else {
+                throw writer.error ?? URLError(.timedOut)
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        guard input.append(sample) else { throw writer.error ?? URLError(.cannotWriteToFile) }
     }
+    guard reader.status == .completed else { throw reader.error ?? URLError(.cannotDecodeContentData) }
     input.markAsFinished()
     await writer.finishWriting()
     guard writer.status == .completed else { throw writer.error ?? URLError(.cannotCreateFile) }

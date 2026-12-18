@@ -195,12 +195,15 @@ private struct FolderTile: View {
 }
 
 /// The dashed "New playlist" tile at the head of the playlist row (HomeScreen.kt's NewShelfCard).
-struct NewShelfCard<Icon: View>: View {
+struct NewShelfCard: View {
     let label: String
     let subtitle: String
+    var symbol: String = AppSymbol.plus
+    /// A service's own mark, drawn in place of `symbol` in the label colour (Android's `logo`).
+    var logo: String?
+    var identifier: String = "library.newPlaylist"
     var width: CGFloat? = CollectionsMetrics.shelfCardWidth
     let action: () -> Void
-    @ViewBuilder var icon: () -> Icon
 
     var body: some View {
         Button {
@@ -212,7 +215,17 @@ struct NewShelfCard<Icon: View>: View {
                     .fill(Color(.secondarySystemFill))
                     .aspectRatio(1, contentMode: .fit)
                     .overlay {
-                        icon()
+                        if let logo {
+                            Image(logo)
+                                .renderingMode(.template)
+                                .resizable()
+                                .frame(width: 44, height: 44)
+                                .foregroundStyle(.primary)
+                        } else {
+                            Image(systemName: symbol)
+                                .font(.system(size: 30, weight: .semibold))
+                                .foregroundStyle(Color.accentColor)
+                        }
                     }
                 Text(label)
                     .font(CollectionsType.title)
@@ -228,23 +241,7 @@ struct NewShelfCard<Icon: View>: View {
             .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("library.newPlaylist")
-    }
-}
-
-struct NewShelfCardPlusIcon: View {
-    var body: some View {
-        Image(systemName: AppSymbol.plus)
-            .font(.system(size: 30, weight: .semibold))
-            .foregroundStyle(Color.accentColor)
-    }
-}
-
-extension NewShelfCard where Icon == NewShelfCardPlusIcon {
-    init(label: String, subtitle: String, width: CGFloat? = CollectionsMetrics.shelfCardWidth, action: @escaping () -> Void) {
-        self.init(label: label, subtitle: subtitle, width: width, action: action) {
-            NewShelfCardPlusIcon()
-        }
+        .accessibilityIdentifier(identifier)
     }
 }
 

@@ -55,36 +55,7 @@ struct AccountScreen: View {
                 }
             }
 
-            SettingsGroup(header: L10n.spotify, footer: L10n.spotifyConnectSubtitle) {
-                Button {
-                    router.open(.spotify)
-                } label: {
-                    HStack(spacing: 0) {
-                        SpotifyLogo(size: SettingsMetrics.iconSize)
-                        Spacer().frame(width: SettingsMetrics.iconGap)
-                        SettingsRowText(
-                            title: L10n.spotify,
-                            subtitle: settings.spotifySpdcToken.isEmpty ? L10n.tapToConnect : L10n.connected
-                        )
-                        Spacer(minLength: 12)
-                        SettingsChevron()
-                    }
-                    .frame(minHeight: 28)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(SettingsRowButtonStyle())
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("account.spotify")
-
-                if !settings.spotifySpdcToken.isEmpty {
-                    SettingsCenteredActionRow(label: L10n.disconnect) {
-                        Task {
-                            await SpotifySessionCleaner.clearWebSession()
-                            settings.spotifySpdcToken = ""
-                        }
-                    }
-                }
-            }
+            spotifyGroup
 
             SettingsGroup {
                 NavigationLink {
@@ -126,7 +97,8 @@ struct AccountScreen: View {
         .accountAlert($alert) { which in
             switch which {
             case .lastfmLogin:
-                LastfmBrowserLoginAlert(onDismiss: closeAlert)
+                LastfmLoginAlert(onDismiss: closeAlert,
+                                 makeSignIn: { AccountScrobbling.liveLastfmSignIn(settings: settings, finish: closeAlert) })
             default:
                 ListenBrainzTokenAlert(onDismiss: closeAlert)
             }
@@ -138,6 +110,33 @@ struct AccountScreen: View {
             }
         }
         #endif
+    }
+
+    /// Spotify, as on Android: the row, which opens the Spotify screen connected or not, and,
+    /// while connected, Disconnect.
+    @ViewBuilder
+    private var spotifyGroup: some View {
+        SettingsGroup(header: L10n.spotify, footer: L10n.spotifyConnectSubtitle) {
+            Button { router.open(.spotify) } label: {
+                HStack(spacing: 0) {
+                    SpotifyMark()
+                    Spacer().frame(width: SettingsMetrics.iconGap)
+                    SettingsRowText(title: L10n.spotify, subtitle: SpotifyAccount.subtitle(settings))
+                    Spacer(minLength: 12)
+                    SettingsChevron()
+                }
+                .frame(minHeight: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(SettingsRowButtonStyle())
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("account.spotify")
+            if SpotifyAccount.isConnected(settings) {
+                SettingsCenteredActionRow(label: L10n.disconnect) {
+                    SpotifyAccount.disconnect(settings)
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -326,5 +325,20 @@ struct AccountSwitchRow: View {
                 .onChange(of: isOn) { Haptics.shared.play(.select) }
         }
         .frame(minHeight: 28)
+    }
+}
+
+/// Spotify's own mark (Android's spotify_logo) in the label colour, at a row glyph's size.
+private struct SpotifyMark: View {
+    @ScaledMetric(relativeTo: .body) private var box: CGFloat = SettingsMetrics.iconSize
+
+    var body: some View {
+        Image("SpotifyLogo")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .foregroundStyle(.primary)
+            .frame(width: box, height: box)
+            .accessibilityHidden(true)
     }
 }

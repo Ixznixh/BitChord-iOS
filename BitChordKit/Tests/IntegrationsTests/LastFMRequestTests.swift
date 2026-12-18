@@ -115,12 +115,15 @@ final class LastFMRequestTests: XCTestCase {
             return .json(#"{"session":{"name":"user","key":"approved","subscriber":0}}"#)
         }
         let client = self.client(stub: stub, sessionKey: nil)
-        let signedIn = try await client.awaitSession(token: "TOKEN", pollInterval: .milliseconds(1), timeout: .seconds(2))
+        let signedIn = try await client.awaitSession(token: "TOKEN", pollGap: .milliseconds(1), timeLimit: .seconds(2))
         XCTAssertEqual(signedIn.sessionKey, "approved")
         XCTAssertEqual(stub.requests.count, 2)
         XCTAssertTrue(LastFMClient.isAwaitingApproval(LastFMError(code: 14, message: "")))
         XCTAssertFalse(LastFMClient.isAwaitingApproval(LastFMError(code: 10, message: "")))
         XCTAssertFalse(LastFMClient.isAwaitingApproval(CancellationError()))
+        XCTAssertFalse(LastFMClient.isAwaitingApproval(URLError(.cancelled)))
+        XCTAssertTrue(LastFMClient.isAwaitingApproval(URLError(.notConnectedToInternet)))
+        XCTAssertTrue(LastFMClient.isAwaitingApproval(LastFMError(code: 429, message: "Rate limited")))
     }
 
     func testTokenAndSessionRoundTrip() async throws {

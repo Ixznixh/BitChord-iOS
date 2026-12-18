@@ -165,6 +165,7 @@ final class DashPlaybackTests: XCTestCase {
         input.expectsMediaDataInRealTime = false
         writer.add(input)
         guard writer.startWriting() else { throw writer.error ?? URLError(.cannotCreateFile) }
+        defer { if writer.status == .writing { writer.cancelWriting() } }
         writer.startSession(atSourceTime: .zero)
 
         var description = AudioStreamBasicDescription(
@@ -179,7 +180,13 @@ final class DashPlaybackTests: XCTestCase {
         let chunk = 4_096
         var written = 0
         while written < totalFrames {
-            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
+            let deadline = Date().addingTimeInterval(20)
+            while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing, Date() < deadline else {
+                    throw writer.error ?? URLError(.timedOut)
+                }
+                try await Task.sleep(for: .milliseconds(5))
+            }
             let frames = min(chunk, totalFrames - written)
             var samples = [Float](repeating: 0, count: frames * 2)
             for frame in 0..<frames {
