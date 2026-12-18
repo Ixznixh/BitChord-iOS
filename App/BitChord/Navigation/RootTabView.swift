@@ -228,7 +228,7 @@ private struct BottomAccessory: View {
 
     private var stack: some View {
         let showsMiniPlayer = includesMiniPlayer && player.currentSong != nil
-        VStack(spacing: 8) {
+        return VStack(spacing: 8) {
             if let notice = player.notice {
                 QueueNoticeView(notice: notice)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
