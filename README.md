@@ -10,7 +10,7 @@
 
 <br/>
 
-[![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fbitchord.zolsia.com%2Fsource.json&query=%24.apps%5B0%5D.versions%5B0%5D.version&label=version&style=for-the-badge&labelColor=0d1117&color=e5404f)](#install)
+[![Channel](https://img.shields.io/badge/channel-independent-e5404f?style=for-the-badge&labelColor=0d1117)](#install)
 [![License](https://img.shields.io/github/license/maanya145/BitChord-iOS?style=for-the-badge&labelColor=0d1117)](LICENSE)
 [![Platform](https://img.shields.io/badge/iOS-17%2B-0d1117?style=for-the-badge)](#requirements)
 
@@ -27,7 +27,7 @@
 
 ## What this is
 
-This repository holds the iOS port of [BitChord](https://github.com/kushagrasinghx/BitChord), the open-source YouTube Music client for Android by [Kushagra Singh](https://github.com/kushagrasinghx). It is a native SwiftUI app for iPhone and iPad that follows the Android app screen for screen, currently tracking BitChord for Android 1.8.
+This independently maintained fork builds on the iOS port by [maanya145](https://github.com/maanya145/BitChord-iOS) and the features of [BitChord](https://github.com/kushagrasinghx/BitChord), the open-source YouTube Music client for Android by [Kushagra Singh](https://github.com/kushagrasinghx). It is a native SwiftUI app for iPhone and iPad that follows the Android app screen for screen, with selected Android v1.11/v1.11.1 changes and the upstream iOS v1.3 integration. See the parity notes for incomplete features.
 
 Where iOS cannot do what Android does, the port uses the closest iOS equivalent or leaves the feature out. The [porting notes](docs/PORTING.md) list each feature, the Android source it comes from, and the tests that cover it. The Android app remains the upstream project. Bugs in the iOS app belong here; bugs in the Android app belong [upstream](https://github.com/kushagrasinghx/BitChord/issues).
 
@@ -91,18 +91,11 @@ Where iOS cannot do what Android does, the port uses the closest iOS equivalent 
 
 ## Install
 
-BitChord is distributed as an IPA through a sideloading source.
+Download an IPA from [this fork's Releases](https://github.com/Ixznixh/BitChord-iOS/releases) when a release is published, or use a verified candidate artifact from [GitHub Actions](https://github.com/Ixznixh/BitChord-iOS/actions). Sideload it with your existing signing tool.
 
-1. Install AltStore, SideStore or another app that reads AltStore sources.
-2. Add this source:
+The in-app update check reads [this fork's update channel](https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/updates/channel.json) only. No upstream developer release is offered. The channel starts empty until a device-tested release is published. It is an in-app manifest, not an AltStore source.
 
-   ```
-   https://bitchord.zolsia.com/source.json
-   ```
-
-3. Install BitChord from the source.
-
-To update, install the new version over the old one. Downloads, library and settings carry over.
+For an in-place update, keep the same signing identity and bundle identifiers so your existing data can carry over. Back up your data first.
 
 ## Building from source
 
@@ -114,7 +107,7 @@ To update, install the new version over the old one. Downloads, library and sett
 ### Open the project
 
 ```sh
-git clone https://github.com/maanya145/BitChord-iOS.git bitchord-ios
+git clone --branch independent-base https://github.com/Ixznixh/BitChord-iOS.git bitchord-ios
 cd bitchord-ios
 open BitChord.xcworkspace
 ```

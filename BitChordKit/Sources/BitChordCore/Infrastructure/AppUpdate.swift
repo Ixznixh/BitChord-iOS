@@ -1,19 +1,24 @@
 import Foundation
 
-/// The first release in our AltStore source, independent of networking and preferences.
+/// The first published release of this fork, independent of networking and preferences.
 public struct AppUpdate: Decodable, Hashable, Sendable {
     public let version: String
     public let buildVersion: String
     public let localizedDescription: String
 
-    public static let sourceURL = URL(string: "https://bitchord.zolsia.com/source.json")!
-    public static let downloadURL = URL(string: "https://bitchord.zolsia.com/")!
+    public static let sourceURL = URL(string: "https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/updates/channel.json")!
+    private static let bundleIdentifier = "com.music.bitchord"
+    public static let downloadURL = URL(string: "https://github.com/Ixznixh/BitChord-iOS/releases")!
 
     public static func available(
         in data: Data, currentVersion: String, currentBuild: String
     ) throws -> AppUpdate? {
         let source = try JSONDecoder().decode(Source.self, from: data)
-        guard let release = source.apps.first?.versions.first else { throw SourceError.invalidRelease }
+        guard let app = source.apps.first(where: { $0.bundleIdentifier == bundleIdentifier }) else {
+            throw SourceError.invalidRelease
+        }
+        // An empty independent channel is intentional until a build is validated and published.
+        guard let release = app.versions.first else { return nil }
         let versionOrder = try compare(release.version, currentVersion)
         let buildOrder = try compare(release.buildVersion, currentBuild)
         guard versionOrder == .orderedDescending ||
@@ -36,6 +41,7 @@ public struct AppUpdate: Decodable, Hashable, Sendable {
     private struct Source: Decodable {
         let apps: [App]
         struct App: Decodable {
+            let bundleIdentifier: String
             let versions: [AppUpdate]
         }
     }

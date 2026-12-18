@@ -14,7 +14,7 @@ final class AppUpdateNoticeTests: XCTestCase {
 
         func fetch(version: String, build: String, session: URLSession) async throws -> AppUpdate? {
             requests += 1
-            let data = Data(#"{"apps":[{"versions":[{"version":"999.0","buildVersion":"9","localizedDescription":"Fixes"}]}]}"#.utf8)
+            let data = Data(#"{"apps":[{"bundleIdentifier":"com.music.bitchord","versions":[{"version":"999.0","buildVersion":"9","localizedDescription":"Fixes"}]}]}"#.utf8)
             return try AppUpdate.available(in: data, currentVersion: version, currentBuild: build)
         }
     }

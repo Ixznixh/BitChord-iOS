@@ -9,7 +9,7 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, independent-base]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -39,7 +39,7 @@ jobs:
   test:
     name: Build and test
     runs-on: macos-26-intel
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -190,7 +190,7 @@ jobs:
       # WebKit and Core Image both start their own services. Keep them away from the
       # long audio upgrade suite so the tests don't compete with stale audio processes.
       - name: Isolated login and QR regression
-        if: github.event_name == 'pull_request'
+        if: inputs.only_testing == ''
         run: |
           set -euo pipefail
           XCTESTRUN=$(find .derived-ci/Build/Products -maxdepth 1 -name 'BitChord_BitChord_*.xctestrun' | head -1)
@@ -215,10 +215,10 @@ jobs:
           xcrun simctl boot "$SIM_UDID"
           xcrun simctl bootstatus "$SIM_UDID" -b > /dev/null
 
-      # Run the previously failing suites first on PRs, reusing the same compiled tests.
+      # Run the previously failing suites first on full runs, reusing the same compiled tests.
       # If a regression persists after the existing retry policy, stop before the long full run.
       - name: Targeted playback regression
-        if: github.event_name == 'pull_request'
+        if: inputs.only_testing == ''
         run: |
           set -euo pipefail
           XCTESTRUN=$(find .derived-ci/Build/Products -maxdepth 1 -name 'BitChord_BitChord_*.xctestrun' | head -1)
@@ -316,7 +316,9 @@ jobs:
           retention-days: 7
 
   hotfix-ipa:
-    name: Build validated hotfix IPA
+    name: Build validated IPA
     needs: test
-    if: github.event_name == 'pull_request' && (github.head_ref == 'v1.11.1-hotfix' || github.head_ref == 'v1.3-upstream-parity')
+    if: >-
+      (github.event_name == 'pull_request' && (github.head_ref == 'v1.11.1-hotfix' || github.head_ref == 'v1.3-upstream-parity' || github.base_ref == 'independent-base')) ||
+      ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/independent-base' && inputs.only_testing == '')
     uses: ./.github/workflows/build-ipa.yml

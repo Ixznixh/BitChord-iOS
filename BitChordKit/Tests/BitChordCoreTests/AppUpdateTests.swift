@@ -5,7 +5,7 @@ import BitChordTestSupport
 final class AppUpdateTests: XCTestCase {
     private func source(version: String = "1.0.2", build: String = "9") -> Data {
         Data("""
-        {"apps":[{"versions":[
+        {"apps":[{"bundleIdentifier":"com.music.bitchord","versions":[
           {"version":"\(version)","buildVersion":"\(build)","localizedDescription":"Playback fixes"},
           {"version":"99.0","buildVersion":"999","localizedDescription":"Ignore later entries"}
         ]}]}
@@ -43,8 +43,9 @@ final class AppUpdateTests: XCTestCase {
     func testMalformedSourcesCannotProduceANotice() {
         let malformed = [
             "not JSON", "{}", #"{"apps":[]}"#, #"{"apps":[{"versions":[]}]}"#,
-            #"{"apps":[{"versions":[{"version":"1.0.2","buildVersion":9,"localizedDescription":"notes"}]}]}"#,
-            #"{"apps":[{"versions":[{"version":"1.0.2","buildVersion":"9"}]}]}"#
+            #"{"apps":[{"bundleIdentifier":"com.example.other","versions":[]}]}"#,
+            #"{"apps":[{"bundleIdentifier":"com.music.bitchord","versions":[{"version":"1.0.2","buildVersion":9,"localizedDescription":"notes"}]}]}"#,
+            #"{"apps":[{"bundleIdentifier":"com.music.bitchord","versions":[{"version":"1.0.2","buildVersion":"9"}]}]}"#
         ]
         for json in malformed {
             XCTAssertThrowsError(try AppUpdate.available(in: Data(json.utf8), currentVersion: "1.0.1",
@@ -58,6 +59,20 @@ final class AppUpdateTests: XCTestCase {
         }
     }
 
+    func testAnEmptyIndependentChannelDoesNotOfferAnUpdate() throws {
+        let data = Data(#"{"apps":[{"bundleIdentifier":"com.music.bitchord","versions":[]}]}"#.utf8)
+        XCTAssertNil(try AppUpdate.available(in: data, currentVersion: "1.0.4", currentBuild: "22"))
+    }
+
+    func testAnUnrelatedAppsReleaseCannotOverrideThisChannel() throws {
+        let data = Data(#"{"apps":[{"bundleIdentifier":"com.example.other","versions":[{"version":"99.0","buildVersion":"999","localizedDescription":"Wrong app"}]},{"bundleIdentifier":"com.music.bitchord","versions":[]}]}"#.utf8)
+        XCTAssertNil(try AppUpdate.available(in: data, currentVersion: "1.0.4", currentBuild: "22"))
+    }
+
+    func testDownloadPageBelongsToThisFork() {
+        XCTAssertEqual(AppUpdate.downloadURL.absoluteString, "https://github.com/Ixznixh/BitChord-iOS/releases")
+    }
+
     func testFetchUsesTheSourceWithoutSendingAppData() async throws {
         let stub = URLProtocolStub()
         stub.register(url: AppUpdate.sourceURL, response: .data(source()))
@@ -65,7 +80,7 @@ final class AppUpdateTests: XCTestCase {
         XCTAssertEqual(update?.buildVersion, "9")
         let request = try XCTUnwrap(stub.requests.first)
         XCTAssertEqual(stub.requests.count, 1)
-        XCTAssertEqual(request.url?.absoluteString, "https://bitchord.zolsia.com/source.json")
+        XCTAssertEqual(request.url?.absoluteString, "https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/updates/channel.json")
         XCTAssertEqual(request.httpMethod, "GET")
         XCTAssertNil(request.httpBody)
         XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))

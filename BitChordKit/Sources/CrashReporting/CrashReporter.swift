@@ -8,7 +8,7 @@ import Sentry
 public enum CrashReporter {
     /// `https://<public key>@<our relay>/<project>`. The relay is on our own domain because DNS ad
     /// blockers refuse Sentry's. The key only allows sending. Nil hides the feature.
-    public static let inbox: String? = "https://c2e4dbbf2ff9ed78aaa7ccd1f8c4ac17@reports.zolsia.com/4512605342531584"
+    public static let inbox: String? = nil // No external crash inbox for this fork.
 
     public static func start(_ inbox: String) {
         SentrySDK.start { configure($0, inbox: inbox) }
