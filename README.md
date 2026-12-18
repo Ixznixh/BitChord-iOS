@@ -93,7 +93,13 @@ Where iOS cannot do what Android does, the port uses the closest iOS equivalent 
 
 Download an IPA from [this fork's Releases](https://github.com/Ixznixh/BitChord-iOS/releases) when a release is published, or use a verified candidate artifact from [GitHub Actions](https://github.com/Ixznixh/BitChord-iOS/actions). Sideload it with your existing signing tool.
 
-The in-app update check reads [this fork's update channel](https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/updates/channel.json) only. No upstream developer release is offered. The channel starts empty until a device-tested release is published. It is an in-app manifest, not an AltStore source.
+For AltStore Classic or SideStore, add this source:
+
+```
+https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/source.json
+```
+
+The source is **BitChord by bubu**. It lists only published, validated release IPAs and stays empty until the first release is published. The in-app update check reads [this fork's update channel](https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/updates/channel.json) only. No upstream developer release is offered. The channel starts empty until a device-tested release is published. It is separate from the sideloader source above.
 
 For an in-place update, keep the same signing identity and bundle identifiers so your existing data can carry over. Back up your data first.
 

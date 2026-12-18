@@ -1,0 +1,12 @@
+{
+  "name": "BitChord by bubu",
+  "identifier": "com.ixznixh.bitchord.source",
+  "subtitle": "Independent BitChord iOS releases",
+  "description": "Free sideloadable builds of the independent BitChord iOS fork, maintained by bubu.",
+  "iconURL": "https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/.github/assets/icon.png",
+  "website": "https://github.com/Ixznixh/BitChord-iOS",
+  "sourceURL": "https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/source.json",
+  "tintColor": "#E5404F",
+  "apps": [],
+  "news": []
+}

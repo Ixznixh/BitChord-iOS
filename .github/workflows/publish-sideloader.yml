@@ -1,0 +1,89 @@
+name: Publish BitChord sideloader release
+
+on:
+  push:
+    branches: [independent-base]
+    paths: [distribution/publish.json]
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish-sideloader
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'Ixznixh/BitChord-iOS'
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REQUEST_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: independent-base
+          fetch-depth: 0
+
+      - name: Validate the explicitly approved CI run
+        run: |
+          set -euo pipefail
+          git show "$REQUEST_SHA:distribution/publish.json" > "$RUNNER_TEMP/publish.json"
+          jq -e '.deviceTested == true and (.runId | type == "number" and . > 0 and floor == .) and (.notes | type == "string" and length > 0)' "$RUNNER_TEMP/publish.json" >/dev/null
+          RUN_ID=$(jq -r '.runId' "$RUNNER_TEMP/publish.json")
+          jq -r '.notes' "$RUNNER_TEMP/publish.json" > "$RUNNER_TEMP/release-notes.md"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/run.json"
+          jq -e '.status == "completed" and .conclusion == "success" and .head_branch == "independent-base" and (.path | startswith(".github/workflows/tests.yml"))' "$RUNNER_TEMP/run.json" >/dev/null
+          SHA=$(jq -r '.head_sha' "$RUNNER_TEMP/run.json")
+          git merge-base --is-ancestor "$SHA" HEAD
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+          jq -e 'any(.jobs[]; .name == "Build and test" and .conclusion == "success") and any(.jobs[]; (.name | endswith("Build unsigned IPA")) and .conclusion == "success" and any(.steps[]; .name == "Verify IPA" and .conclusion == "success"))' "$RUNNER_TEMP/jobs.json" >/dev/null
+          echo "RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
+          echo "RELEASE_SHA=$SHA" >> "$GITHUB_ENV"
+
+      - name: Download and verify the exact tested IPA
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ipa"
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name BitChord-iOS-IPA --dir "$RUNNER_TEMP/ipa"
+          shopt -s nullglob
+          ipas=("$RUNNER_TEMP/ipa/"*.ipa)
+          [ "${#ipas[@]}" -eq 1 ]
+          IPA="${ipas[0]}"
+          scripts/verify-ipa.sh "$IPA"
+          ditto -x -k "$IPA" "$RUNNER_TEMP/extracted"
+          python3 scripts/prepare-sideloader-feed.py \
+            --root . --output "$RUNNER_TEMP/prepared" --ipa "$IPA" \
+            --app "$RUNNER_TEMP/extracted/Payload/BitChord.app" \
+            --notes "$RUNNER_TEMP/release-notes.md" > "$RUNNER_TEMP/release.json"
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+
+      - name: Publish and confirm the direct IPA release asset
+        run: |
+          set -euo pipefail
+          TAG=$(jq -r '.tag' "$RUNNER_TEMP/release.json")
+          VERSION=$(jq -r '.version' "$RUNNER_TEMP/release.json")
+          BUILD=$(jq -r '.build' "$RUNNER_TEMP/release.json")
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish > "$RUNNER_TEMP/existing.json" 2>/dev/null; then
+            jq -e --arg sha "$RELEASE_SHA" '.isDraft == false and .isPrerelease == false and .targetCommitish == $sha' "$RUNNER_TEMP/existing.json" >/dev/null
+          else
+            gh release create "$TAG" "$IPA" --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" \
+              --title "BitChord $VERSION ($BUILD) — bubu" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
+          mkdir -p "$RUNNER_TEMP/published"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$(basename "$IPA")" --dir "$RUNNER_TEMP/published"
+          cmp "$IPA" "$RUNNER_TEMP/published/$(basename "$IPA")"
+
+      - name: Update the sideloader and in-app sources together
+        run: |
+          set -euo pipefail
+          cp "$RUNNER_TEMP/prepared/source.json" source.json
+          cp "$RUNNER_TEMP/prepared/channel.json" updates/channel.json
+          git add source.json updates/channel.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Publish verified bubu sideloader version [skip ci]"
+          git push origin HEAD:independent-base

@@ -10,6 +10,7 @@ name: Tests
 on:
   push:
     branches: [main, independent-base]
+    paths-ignore: ['source.json', 'updates/channel.json', 'distribution/publish.json']
   pull_request:
   workflow_dispatch:
     inputs:
