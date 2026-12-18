@@ -547,7 +547,7 @@ final class AutomixExecutionTests: XCTestCase {
         XCTAssertTrue(host.mixInProgress, "a cued, stretched, filtered transition is a real mix")
         XCTAssertNil(host.window)
 
-        host.deckB.position = 34
+        host.deckB.position = 30 + 4 * spec.incomingRate
         controller.tick()
         let half = equalPower(0.5)
         XCTAssertEqual(host.deckB.volume, half.rise, accuracy: 0.001, "progress runs from the cue, not from zero")
@@ -556,6 +556,9 @@ final class AutomixExecutionTests: XCTestCase {
         XCTAssertGreaterThan(host.deckB.filter.highPassHz, TransitionFilterCutoffs.offHz, "the incoming track arrives high-passed")
 
         host.deckB.position = 38
+        controller.tick()
+        XCTAssertEqual(controller.phase, .fading, "the stretched incoming deck has not covered the entire blend yet")
+        host.deckB.position = 30 + 8 * spec.incomingRate + 0.001
         controller.tick()
         XCTAssertEqual(controller.phase, .idle)
         XCTAssertEqual(host.deckB.rate, 1.25, "the stretch is undone when the blend finishes")

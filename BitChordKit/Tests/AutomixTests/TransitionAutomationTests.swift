@@ -42,7 +42,10 @@ final class TransitionAutomationTests: XCTestCase {
         let automation = TransitionAutomation(style: .djFilter, filterSweep: 1)
         let frames = automation.frames(count: 101)
 
-        XCTAssertEqual(frames.first!.outgoingFilter.lowPassHz, TransitionAutomation.filterEntryHz, accuracy: 1e-6)
+        XCTAssertEqual(frames.first!.outgoingFilter.lowPassHz, TransitionAutomation.openHz, accuracy: 1e-6)
+        let onset = automation.frame(at: 0.05).outgoingFilter.lowPassHz
+        XCTAssertGreaterThan(onset, 5_000, "ease the outgoing EQ into the existing sweep")
+        XCTAssertLessThan(onset, TransitionAutomation.openHz)
         XCTAssertEqual(frames.last!.outgoingFilter.lowPassHz, TransitionAutomation.filterFloorHz, accuracy: 1e-6)
         for (earlier, later) in zip(frames, frames.dropFirst()) {
             XCTAssertLessThanOrEqual(later.outgoingFilter.lowPassHz, earlier.outgoingFilter.lowPassHz + 1e-9)
@@ -111,6 +114,14 @@ final class TransitionAutomationTests: XCTestCase {
     func testAutomationIsCapturedFromThePlanStyleFields() {
         let plan = TransitionPlan(transitionStyle: .djBlend, bassSwap: true, bassSwapFraction: 0.625, filterSweep: 0, vocalOverlap: 0.3)
         XCTAssertEqual(plan.automation, TransitionAutomation(style: .djBlend, bassSwap: true, bassSwapFraction: 0.625, filterSweep: 0, vocalOverlap: 0.3))
+    }
+
+    func testFadeProgressUsesIncomingMediaDistanceAtThePlannedRate() {
+        for rate in [0.96, 1.04] {
+            let plan = TransitionPlan(fadeSeconds: 10, incomingCueTime: 30, incomingPlaybackRate: rate)
+            XCTAssertEqual(plan.fadeProgress(incomingPosition: 30 + 5 * rate, incomingDuration: nil), 0.5, accuracy: 1e-9)
+            XCTAssertEqual(plan.fadeProgress(incomingPosition: 30 + 10 * rate, incomingDuration: nil), 1, accuracy: 1e-9)
+        }
     }
 
     func testFadeProgressIsMeasuredFromTheCueAndTightensForAShortIncomingTrack() {

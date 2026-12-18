@@ -139,8 +139,8 @@ public enum TransitionFilterAutomation: Hashable, Sendable {
 public struct TransitionSpec: Hashable, Sendable {
     /// Where in the outgoing track the incoming one starts sounding, in seconds.
     public var startTime: TimeInterval
-    /// How long both are audible, in seconds of the incoming track's content (so a pause, or a
-    /// tempo stretch, moves progress with the music rather than with the wall clock).
+    /// How long both are audible, in seconds of the outgoing track's content. The incoming
+    /// deck traverses `incomingOverlap` seconds of its own content at the planned tempo.
     public var overlap: TimeInterval
     /// Where the incoming track is cued: 0 for a plain crossfade, an analysed mix-in point for
     /// Automix. The incoming deck *opens* there rather than seeking, so the cue costs nothing.
@@ -168,7 +168,7 @@ public struct TransitionSpec: Hashable, Sendable {
         self.startTime = startTime
         self.overlap = overlap
         self.incomingCueTime = max(incomingCueTime, 0)
-        self.incomingRate = incomingRate > 0 ? incomingRate : 1
+        self.incomingRate = incomingRate.isFinite && incomingRate > 0 ? incomingRate : 1
         self.outgoingGain = outgoingGain
         self.incomingGain = incomingGain
         self.filters = filters
@@ -177,6 +177,9 @@ public struct TransitionSpec: Hashable, Sendable {
 
     /// Where the outgoing track's part of the transition ends.
     public var endTime: TimeInterval { startTime + overlap }
+
+    /// The corresponding distance on the incoming deck's media timeline.
+    public var incomingOverlap: TimeInterval { overlap * incomingRate }
 
     /// The standard crossfade: equal-power, unfiltered, the incoming track from its first frame,
     /// timed so the fade ends exactly as the outgoing track does.

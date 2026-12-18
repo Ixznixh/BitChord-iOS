@@ -79,11 +79,13 @@ final class TransitionFilterRideTests: XCTestCase {
         XCTAssertEqual(TransitionFilterRide.glide(100, 10_000, 3), 10_000, accuracy: 0.01)
     }
 
-    /// The numbers the Android constants were tuned against (FILTER_SWEEP_SHAPE's comment).
+    /// The refined sweep engages smoothly from open, then retains the front-loaded DJ curve.
     func testAFullFilterRideIsFrontLoaded() {
         let ride = TransitionFilterRide(style: .djFilter, filterSweep: 1)
-        XCTAssertEqual(ride.cutoffs(at: 0).outgoing.lowPassHz, 7_000, accuracy: 1, "engages inside the presence range")
-        XCTAssertEqual(ride.cutoffs(at: 0.05).outgoing.lowPassHz, 5_000, accuracy: 100, "crosses 5 kHz a twentieth of the way in")
+        XCTAssertEqual(ride.cutoffs(at: 0).outgoing.lowPassHz, open, accuracy: 1, "no EQ jump at full outgoing gain")
+        let onset = ride.cutoffs(at: 0.05).outgoing.lowPassHz
+        XCTAssertGreaterThan(onset, 5_000)
+        XCTAssertLessThan(onset, open)
         XCTAssertEqual(ride.cutoffs(at: 0.5).outgoing.lowPassHz, 1_050, accuracy: 60, "about 1 kHz at the midpoint")
         XCTAssertEqual(ride.cutoffs(at: 1).outgoing.lowPassHz, 300, accuracy: 1, "settles on a 300 Hz bed, not silence")
         XCTAssertEqual(ride.cutoffs(at: 0.5).outgoing.highPassHz, off)

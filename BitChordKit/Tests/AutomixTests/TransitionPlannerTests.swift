@@ -148,6 +148,38 @@ final class TransitionPlannerTests: XCTestCase {
         XCTAssertEqual(plan.filterSweep, 0)
         XCTAssertEqual(plan.incomingPlaybackRate, (1 / (126.0 / 124.0) * 10000).rounded() / 10000)
         XCTAssertTrue(plan.bassSwap)
+        let swapBeat = plan.bassSwapFraction * plan.fadeSeconds / (60.0 / outgoing.bpm)
+        XCTAssertEqual(swapBeat, swapBeat.rounded(), accuracy: 1e-9, "adaptive bass handoff is beat-quantized")
+    }
+
+    func testOneUntrustedBeatGridCannotStretchOrClaimABeatMatchedBlend() {
+        let outgoing = AnalysisFixtures.track(id: "out", bpm: 124, confidence: 0.9)
+        let incoming = AnalysisFixtures.track(id: "in", bpm: 126, confidence: 0.1)
+        let plan = smartPlan(outgoing, incoming)
+        XCTAssertEqual(plan.transitionStyle, .djFilter)
+        XCTAssertEqual(plan.incomingPlaybackRate, 1)
+        XCTAssertTrue(plan.policyReasons.contains("beat-confidence"))
+    }
+
+    func testTempoOutsideTransparentStretchWindowStaysAtNativeSpeed() {
+        let outgoing = AnalysisFixtures.track(id: "out", bpm: 120)
+        let incoming = AnalysisFixtures.track(id: "in", bpm: 128)
+        let plan = smartPlan(outgoing, incoming)
+        XCTAssertEqual(plan.transitionStyle, .djFilter)
+        XCTAssertEqual(plan.incomingPlaybackRate, 1)
+        XCTAssertTrue(plan.policyReasons.contains("tempo-distance"))
+    }
+
+    func testPlainFadeSeparatesMeasuredVocalsWithoutStretching() {
+        let outgoing = AnalysisFixtures.track(id: "out", confidence: 0.1, vocal: { _ in 0.95 })
+        let incoming = AnalysisFixtures.track(id: "in", confidence: 0.1, vocal: { _ in 0.9 })
+        let plan = smartPlan(outgoing, incoming)
+        XCTAssertEqual(plan.transitionStyle, .equalPower)
+        XCTAssertEqual(plan.incomingPlaybackRate, 1)
+        XCTAssertEqual(plan.vocalOverlap, 1, accuracy: 1e-9)
+        XCTAssertTrue(plan.automation.filtersAtAll)
+        let unknown = AnalysisFixtures.track(id: "in", confidence: 0.1)
+        XCTAssertEqual(smartPlan(outgoing, unknown).vocalOverlap, 0, accuracy: 1e-9)
     }
 
     func testLowConfidenceGetsAPlainFadeAtTheAnalyzedAnchor() {

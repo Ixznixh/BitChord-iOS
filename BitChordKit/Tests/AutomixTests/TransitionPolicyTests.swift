@@ -123,6 +123,30 @@ final class TransitionPolicyTests: XCTestCase {
         XCTAssertNil(TransitionPolicy.simultaneousVocalFraction(outgoing: outgoing, incoming: AnalysisFixtures.track(), outStart: 0, outEnd: 5, inStart: 0, rate: 1))
     }
 
+    func testVocalOverlapDoesNotExtrapolateAHeadOnlyMask() {
+        let outgoing = AnalysisFixtures.track(vocal: { _ in 0.9 })
+        var incoming = AnalysisFixtures.track(vocal: { _ in 0.9 })
+        incoming.energyCurve = Array(incoming.energyCurve.prefix(6))
+        incoming.vocalActivityMask = Array(incoming.vocalActivityMask.prefix(6))
+        let fraction = TransitionPolicy.simultaneousVocalFraction(
+            outgoing: outgoing, incoming: incoming, outStart: 100, outEnd: 105, inStart: 10, rate: 1
+        )
+        XCTAssertEqual(fraction ?? -1, 0, accuracy: 1e-9)
+        let partial = TransitionPolicy.simultaneousVocalFraction(
+            outgoing: outgoing, incoming: incoming, outStart: 100, outEnd: 105, inStart: 3, rate: 1
+        )
+        XCTAssertEqual(partial ?? -1, 0.5, accuracy: 1e-9)
+    }
+
+    func testNonFiniteVocalSamplesDoNotCountAsSinging() {
+        let outgoing = AnalysisFixtures.track(vocal: { _ in .nan })
+        let incoming = AnalysisFixtures.track(vocal: { _ in 0.9 })
+        let fraction = TransitionPolicy.simultaneousVocalFraction(
+            outgoing: outgoing, incoming: incoming, outStart: 100, outEnd: 105, inStart: 0, rate: 1
+        )
+        XCTAssertEqual(fraction ?? -1, 0, accuracy: 1e-9)
+    }
+
     // MARK: - Audible music and starts
 
     func testAudibleSecondsCountsMusicNotSilence() {

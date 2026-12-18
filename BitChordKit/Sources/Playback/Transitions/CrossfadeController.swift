@@ -483,7 +483,9 @@ final class CrossfadeController {
         // Measured from the cue, not from zero: a track cued at 0:45 is not 45 s into its fade.
         let remainingIncoming = into.knownDuration.map { max($0 - fadeCue, 0) }
         let cap = remainingIncoming.map { $0 / 3 } ?? .infinity
-        let span = max(min(spec.overlap, cap), 0.001)
+        // The planner expresses overlap on the outgoing timeline. Convert it to the
+        // incoming deck's media distance before dividing its elapsed position by it.
+        let span = max(min(spec.incomingOverlap, cap), 0.001)
         let elapsed = max(into.position - fadeCue, 0)
         let progress = min(max(elapsed / span, 0), 1)
         if !latencyMeasured, elapsed > 0 { measureStartLatency(contentElapsed: elapsed) }

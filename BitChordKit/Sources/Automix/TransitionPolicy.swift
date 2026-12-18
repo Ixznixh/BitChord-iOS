@@ -93,7 +93,11 @@ public enum TransitionPolicy {
     /// Halves or doubles `incomingBPM` until it is as close as possible to `outgoingBPM`, the way a
     /// DJ counts a 63 BPM track against a 126 BPM one.
     public static func alignTempoOctave(outgoingBPM: Double, incomingBPM: Double) -> Double {
-        if outgoingBPM <= 0 || incomingBPM <= 0 { return incomingBPM }
+        guard outgoingBPM.isFinite, incomingBPM.isFinite, outgoingBPM > 0, incomingBPM > 0 else {
+            return incomingBPM.orZero
+        }
+        let ratio = incomingBPM / outgoingBPM
+        guard ratio.isFinite, ratio > 0 else { return incomingBPM }
         var aligned = incomingBPM
         while aligned / outgoingBPM > 1.5 { aligned /= 2 }
         while aligned / outgoingBPM < 0.67 { aligned *= 2 }
@@ -167,7 +171,9 @@ public enum TransitionPolicy {
         let inCurve = incoming.energyCurve
         if outMask.isEmpty || outMask.count != outCurve.count { return nil }
         if inMask.isEmpty || inMask.count != inCurve.count { return nil }
-        if outEnd <= outStart { return nil }
+        guard outStart.isFinite, outEnd.isFinite, inStart.isFinite, outEnd > outStart,
+              let firstTime = inCurve.first?.time, let lastTime = inCurve.last?.time,
+              firstTime.isFinite, lastTime.isFinite, lastTime >= firstTime else { return nil }
         let step = rate.isFinite && rate > 0 ? rate : 1.0
 
         var inIndex = 0
@@ -178,10 +184,15 @@ public enum TransitionPolicy {
             if !time.isFinite || time < outStart { continue }
             if time > outEnd { break }
             total += 1
-            if outMask[index] < vocalActiveThreshold { continue }
+            let outgoingActivity = outMask[index]
+            guard outgoingActivity.isFinite, outgoingActivity >= vocalActiveThreshold else { continue }
             let target = inStart + (time - outStart) * step
+            // A head-only analysis has no evidence outside its measured window. Do not
+            // extend its first/last vocal sample indefinitely past the measured audio.
+            guard target.isFinite, target >= firstTime, target <= lastTime else { continue }
             while inIndex + 1 < inCurve.count && inCurve[inIndex + 1].time <= target { inIndex += 1 }
-            if inMask[inIndex] >= vocalActiveThreshold { both += 1 }
+            let incomingActivity = inMask[inIndex]
+            if incomingActivity.isFinite && incomingActivity >= vocalActiveThreshold { both += 1 }
         }
         return total > 0 ? Double(both) / Double(total) : nil
     }

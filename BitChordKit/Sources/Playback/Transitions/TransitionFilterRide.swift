@@ -84,7 +84,13 @@ public struct TransitionFilterRide: Hashable, Sendable {
         let open = Double(TransitionFilterCutoffs.openHz)
         let entry = Self.glide(open, Self.filterEntryHz, sweep)
         let floor = Self.glide(open, Self.filterFloorHz, sweep)
-        let cutoff = Self.glide(entry, floor, pow(Double(progress), Self.filterSweepShape))
+        let p = Self.clamp(Double(progress))
+        let target = Self.glide(entry, floor, pow(p, Self.filterSweepShape))
+        // Same onset as Automix's preview: the outgoing deck begins fully audible, so
+        // gently engage the low-pass rather than abruptly cutting the presence range.
+        let onset = Self.clamp(p / Self.filterEngageFraction)
+        let eased = onset * onset * (3 - 2 * onset)
+        let cutoff = Self.glide(open, target, eased)
         return (
             TransitionFilterCutoffs(
                 lowPassHz: TransitionFilterCutoffs.openHz,
@@ -152,8 +158,7 @@ public struct TransitionFilterRide: Hashable, Sendable {
 
     // MARK: - Constants (the Android CrossfadeController's, with its reasoning)
 
-    /// Where the outgoing low-pass sits the instant a filter ride begins: inside the presence
-    /// range, so the gesture is audible on the voice from the first instant.
+    /// The reference entry corner once a filter ride engages, inside the presence range.
     static let filterEntryHz = 7_000.0
     /// The bottom of a filter ride; below a few hundred hertz a track reads as broken, not distant.
     static let filterFloorHz = 300.0
@@ -163,6 +168,7 @@ public struct TransitionFilterRide: Hashable, Sendable {
     static let bassSwapWidth = 0.10
     /// Below 1 so the outgoing ride is front-loaded: a hand moves a filter knob fast, then eases.
     static let filterSweepShape = 0.75
+    static let filterEngageFraction = 0.08
     /// The incoming high-pass on a filter ride: presence and percussion first, no lead vocal.
     static let entryHighPassHz = 1_200.0
     /// How far into the fade the incoming track is fully open again.

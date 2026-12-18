@@ -183,6 +183,7 @@ public struct TransitionPlan: Sendable, Equatable {
     /// highlight promises; an unanalysed pair cued at 0:00 fading equal-power is not one.
     public var isRealMix: Bool {
         transitionStyle == .djBlend || transitionStyle == .djFilter ||
+            (transitionStyle == .equalPower && vocalOverlap > 0) ||
             incomingCueTime > 0 || incomingPlaybackRate != 1
     }
 
@@ -329,8 +330,9 @@ public enum TransitionPlanner {
 
     /// Folds `nextBPM` into the same octave as `currentBPM` and returns the ratio between them.
     static func normalizedTempoRatio(_ currentBPM: Double, _ nextBPM: Double) -> Double {
-        if currentBPM <= 0 || nextBPM <= 0 { return 1 }
+        guard currentBPM.isFinite, nextBPM.isFinite, currentBPM > 0, nextBPM > 0 else { return 1 }
         var ratio = nextBPM / currentBPM
+        guard ratio.isFinite, ratio > 0 else { return 1 }
         while ratio > 1.5 { ratio /= 2 }
         while ratio < 0.67 { ratio *= 2 }
         return ratio
@@ -809,7 +811,7 @@ public enum TransitionPlanner {
     }
 
     /// How long a mix should run when the tracks are related but not phrase-switchable.
-    private static func adaptiveOverlap(_ analysis: TrackAnalysis, _ nextAnalysis: TrackAnalysis) -> Overlap {
+    private static func adaptiveOverlap(_ analysis: TrackAnalysis, _ nextAnalysis: TrackAnalysis, tier: TransitionTier) -> Overlap {
         let currentBPM = analysis.bpm.orZero
         let nextBPM = nextAnalysis.bpm.orZero
         if currentBPM <= 0 || nextBPM <= 0 {
@@ -826,7 +828,9 @@ public enum TransitionPlanner {
         return Overlap(
             overlap: automixClamp(Double(transitionBeats) * beatSeconds, minimumOverlap, autoTransitionMaxSeconds),
             transitionBeats: transitionBeats,
-            incomingPlaybackRate: (0.9...1.1).contains(ratio) ? roundedTo4(automixClamp(1 / ratio, 0.9, 1.1)) : 1
+            // A rough tempo estimate can choose a fade length, but only two trusted, close
+            // beat grids may authorize stretching the incoming track.
+            incomingPlaybackRate: tier == .beatmatched ? roundedTo4(1 / ratio) : 1
         )
     }
 
@@ -939,6 +943,7 @@ public enum TransitionPlanner {
         let policy = TransitionPolicy.assessTier(analysis, nextAnalysis)
         if policy.tier == .plainCrossfade {
             let transitionStart = max(0, mixAnchor - standardFade)
+            let cue = incomingStartPoint(nextAnalysis)
             let started = playbackTime >= transitionStart
             return TransitionPlan(
                 shouldStart: started,
@@ -948,7 +953,14 @@ public enum TransitionPlanner {
                 transitionEnd: mixAnchor,
                 fadeSeconds: mixAnchor - transitionStart,
                 transitionStyle: .equalPower,
-                incomingCueTime: incomingStartPoint(nextAnalysis),
+                incomingCueTime: cue,
+                // Tempo confidence and vocal confidence are independent. A plain fade can
+                // still separate measured overlapping vocals without stretching either deck.
+                vocalOverlap: plannedVocalOverlap(
+                    analysis, nextAnalysis,
+                    transitionStart: transitionStart, transitionEnd: mixAnchor,
+                    incomingCueTime: cue, incomingPlaybackRate: 1
+                ),
                 policyReasons: policy.reasons
             )
         }
@@ -964,16 +976,16 @@ public enum TransitionPlanner {
             return plan
         }
 
-        let adaptive = adaptiveOverlap(analysis, nextAnalysis)
+        let adaptive = adaptiveOverlap(analysis, nextAnalysis, tier: policy.tier)
         let overlap = adaptive.overlap
         let transitionBeats = adaptive.transitionBeats
         let incomingPlaybackRate = adaptive.incomingPlaybackRate
         let currentBPM = analysis.bpm.orZero
         let nextBPM = nextAnalysis.bpm.orZero
         let handoffBPM = currentBPM > 0 ? currentBPM : nextBPM
-        let sameBeatBlend = currentBPM > 0 && nextBPM > 0 &&
-            abs(1 - normalizedTempoRatio(currentBPM, nextBPM)) <= 0.05 &&
-            (analysis.beatConfidence.orZero >= 0.2 || nextAnalysis.beatConfidence.orZero >= 0.2)
+        // Don't call a mix beat-aligned or schedule a bass swap against an untrusted grid.
+        // DJ-assisted pairs keep their native rate and use a complementary filter handoff.
+        let sameBeatBlend = policy.tier == .beatmatched
         let outgoingArrangementOverlap = sameBeatBlend && mixOutAnchor.type == "content_end"
             ? min(Double(arrangementOverlapBeats) * 60 / currentBPM, TransitionPolicy.maxDiscardedMusicSeconds)
             : 0
@@ -1048,6 +1060,21 @@ public enum TransitionPlanner {
         }
 
         let alignedOverlap = mixEnd - transitionStart
+        // The adaptive blend also deserves a musical low-end handoff. Score whole beats in
+        // the actual overlap, then convert the chosen beat back to the full fade's fraction.
+        var adaptiveBassSwap = defaultBassSwapFraction
+        if sameBeatBlend, beatSeconds > 0, alignedOverlap >= 2 * beatSeconds {
+            let wholeBeats = Int((alignedOverlap / beatSeconds).rounded(.down))
+            let wholeBeatSpan = Double(wholeBeats) * beatSeconds
+            let beatFraction = bassSwapFraction(
+                analysis, nextAnalysis,
+                transitionStart: transitionStart, incomingCueTime: finalIncomingCueTime,
+                outgoingBeatSeconds: beatSeconds,
+                incomingBeatSeconds: beatSeconds * incomingPlaybackRate,
+                overlapSeconds: wholeBeatSpan, overlapBeats: wholeBeats
+            )
+            adaptiveBassSwap = beatFraction * wholeBeatSpan / alignedOverlap
+        }
         let hasBassContent = !analysis.lowEnergyCurve.isEmpty || !nextAnalysis.lowEnergyCurve.isEmpty
         let started = playbackTime >= transitionStart
         return TransitionPlan(
@@ -1066,6 +1093,7 @@ public enum TransitionPlanner {
             pickupSeconds: pickupSeconds,
             transitionBeats: transitionBeats,
             bassSwap: sameBeatBlend || hasBassContent,
+            bassSwapFraction: adaptiveBassSwap,
             // The two styles are alternatives, not a scale: a matched pair hands the low end over
             // on a beat and otherwise stays open, while an unmatched pair has no shared grid and
             // instead pulls the outgoing track behind a closing low-pass. Zero on the blend branch

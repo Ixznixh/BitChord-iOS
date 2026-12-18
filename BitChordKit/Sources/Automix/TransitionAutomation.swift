@@ -64,7 +64,7 @@ public struct TransitionAutomationFrame: Sendable, Equatable {
 /// the blend never dips); the styles differ in what the filters do over it:
 ///
 /// - ``TransitionStyle/djFilter``: the outgoing track is pulled behind a front-loaded closing
-///   low-pass (7 kHz → 300 Hz bed) while the incoming one enters high-passed from 1.2 kHz and is
+///   low-pass (open → 7 kHz → 300 Hz bed) while the incoming one enters high-passed from 1.2 kHz and is
 ///   fully open by 60% of the fade — the two hand the midrange over instead of doubling it.
 /// - ``TransitionStyle/djBlend`` with a bass swap: below 200 Hz exactly one track is present at
 ///   any instant; the low end changes hands at ``TransitionPlan/bassSwapFraction`` over a tenth of
@@ -100,6 +100,8 @@ public struct TransitionAutomation: Sendable, Equatable {
     public static let bassSwapWidth = 0.10
     /// Below 1 so the ride is front-loaded: fast then eased in, like a hand on a filter knob.
     static let filterSweepShape = 0.75
+    /// Ease the outgoing EQ in over the first 8% to avoid a sudden change at full gain.
+    static let filterEngageFraction = 0.08
     /// Where the incoming track's high-pass starts on a filter ride: presence and percussion
     /// first, no second lead vocal.
     static let entryHighPassHz = 1_200.0
@@ -228,12 +230,15 @@ public struct TransitionAutomation: Sendable, Equatable {
     private func rideFilterSweep(_ progress: Double) -> (DeckFilter, DeckFilter) {
         let sweep = filterSweep.coerced(0, 1)
         if sweep <= 0 { return (.open, .open) }
-        // Both ends scaled by the sweep, so a partial sweep engages less sharply *and* stops short
-        // of the floor rather than crawling the same distance more slowly.
+        // Scale the sweep and ease its first moments in from an open filter. The outgoing
+        // deck starts at full gain, so an immediate 7 kHz cutoff would be audible as a jump.
         let open = Self.openHz
         let entry = Self.glide(open, Self.filterEntryHz, sweep)
         let floor = Self.glide(open, Self.filterFloorHz, sweep)
-        let cutoff = Self.glide(entry, floor, pow(progress, Self.filterSweepShape))
+        let target = Self.glide(entry, floor, pow(progress, Self.filterSweepShape))
+        let onset = (progress / Self.filterEngageFraction).coerced(0, 1)
+        let eased = onset * onset * (3 - 2 * onset)
+        let cutoff = Self.glide(open, target, eased)
         return (
             DeckFilter(lowPassHz: cutoff, highPassHz: Self.offHz),
             DeckFilter(
@@ -304,7 +309,8 @@ extension TransitionPlan {
     /// cue, so a long fade into a short track tightens rather than swallowing it; pass nil while
     /// its duration is still unknown.
     public func fadeProgress(incomingPosition: Double, incomingDuration: Double?) -> Double {
-        var span = fadeSeconds
+        let rate = incomingPlaybackRate.isFinite && incomingPlaybackRate > 0 ? incomingPlaybackRate : 1
+        var span = fadeSeconds * rate
         if let incomingDuration, incomingDuration > 0 {
             span = min(span, max(0, incomingDuration - incomingCueTime) / 3)
         }
