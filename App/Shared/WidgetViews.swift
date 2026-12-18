@@ -28,6 +28,69 @@ struct WidgetPlaceholderArt: View {
     }
 }
 
+/// Full-bleed cover whose foot dissolves into a blur for the transport band (MediaWidgetArt.render):
+/// the blurred copy ramps in over a region far taller than the band and stops short of full, then a
+/// scrim darkens the band itself.
+struct WidgetCoverBackdrop: View {
+    var art: WidgetArt?
+    /// Height of the transport band in points.
+    var band: CGFloat
+
+    /// MediaWidgetArt.BLUR_REGION_SCALE: how much taller than the band the blur's ramp is.
+    static let blurRegionScale: CGFloat = 2.2
+
+    var body: some View {
+        GeometryReader { proxy in
+            let height = max(proxy.size.height, 1)
+            let effectiveBand = min(max(band, 0), height)
+            let region = min(effectiveBand * Self.blurRegionScale, height)
+            let rampStart = (height - region) / height
+            let bandStart = (height - effectiveBand) / height
+            ZStack {
+                if let art {
+                    Image(uiImage: art.cover)
+                        .resizable()
+                        .widgetArtwork()
+                        .scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                    Image(uiImage: art.softened)
+                        .resizable()
+                        .widgetArtwork()
+                        .scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                        .mask(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .clear, location: 0),
+                                    .init(color: .clear, location: rampStart),
+                                    .init(color: .black.opacity(0.35), location: rampStart + (bandStart - rampStart) * 0.6),
+                                    .init(color: .black.opacity(0.92), location: bandStart),
+                                    .init(color: .black.opacity(0.92), location: 1),
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .clear, location: max(0, bandStart - 0.12)),
+                            .init(color: .black.opacity(0.45), location: 1),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                } else {
+                    WidgetPlaceholderArt()
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 /// Smooth artwork-derived gradient background matching Spotify's rich saturated widget cards
 /// while automatically yielding to system glass in Clear/Tinted Home Screen modes.
 struct WidgetAdaptiveBackground: View {
