@@ -43,6 +43,9 @@ jobs:
           echo "RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
           echo "RELEASE_SHA=$SHA" >> "$GITHUB_ENV"
 
+      - name: Verify store and in-app update feed synchronization
+        run: python3 scripts/test-sideloader-feed.py -v
+
       - name: Download and verify the exact tested IPA
         run: |
           set -euo pipefail

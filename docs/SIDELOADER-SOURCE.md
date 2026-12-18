@@ -18,3 +18,22 @@ The source is free, shows developer name **bubu**, preserves the BitChord app na
 The release job runs only on an explicit request committed to the fork's own branch. It will not publish from a pull request, an unsuccessful run, or an older version. Other project contributors retain their credits in the repository.
 
 If the release is created but the subsequent feed push fails (for example, a concurrent change), rerun the publication job against the latest branch. It checks the already existing release asset before attempting to update the feeds.
+
+## In-app update notice
+
+Install the first independent build (Build 22 or later) once. Earlier builds may still check the original developer's release source; adding our sideloader source does not change the updater embedded in those old IPAs.
+
+With the independent build installed, every new approved release published by the workflow is announced in the app. At launch, BitChord checks our `updates/channel.json` after a short delay, compares both marketing version and build number, and presents the existing Software Update sheet when a newer release is available. What's New displays the published release notes, Download Now opens this fork's GitHub Releases, and Remind Me Later dismisses the sheet until a future launch. The Home update arrow reopens it. This is a launch-time check, not an APNs notification, and untested commits are never advertised as releases.
+
+Write the release notes with a short introductory paragraph and optional Markdown headings and bullets. The same notes appear in the sideloader's What's New and the in-app notice. Example structure (replace the bullets with verified changes for each release):
+
+```markdown
+A new BitChord by bubu update is available.
+
+## What's new
+
+- Independent release channel and update notices.
+- Apple CarPlay signing preparation (requires Apple approval; not active in ordinary sideloaded IPAs).
+```
+
+The publisher runs an offline regression test for synchronized feeds, newer build selection, idempotent re-publication and rollback prevention before publishing the verified IPA. The fixture uses mock permissions and never uploads a test build.
