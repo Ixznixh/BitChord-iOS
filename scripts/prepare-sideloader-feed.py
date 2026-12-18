@@ -82,8 +82,8 @@ def prepare(root, output, ipa, app, notes):
     history = [entry, *[r for r in previous if version_key(r["version"], r["buildVersion"]) != current_key]]
     feed["apps"] = [{
         "name": "BitChord", "bundleIdentifier": BUNDLE, "developerName": "bubu",
-        "subtitle": "Your music, your way.",
-        "localizedDescription": "Independent open-source music player for iPhone and iPad. Maintained by bubu, based on the original BitChord Android and iOS projects.",
+        "subtitle": feed["subtitle"],
+        "localizedDescription": feed["description"],
         "iconURL": ICON, "tintColor": "#E5404F", "category": "entertainment",
         "versions": history, "appPermissions": permissions(app),
         "version": version, "versionDate": entry["date"], "versionDescription": notes,
