@@ -766,16 +766,6 @@ extension LyricsPreferences {
     }
 }
 
-private struct SpotifyTokenStoreAdapter: SpotifyLibraryAuth {
-    let store: CanvasSpotifyTokenStore
-
-    func tokens() async -> SpotifyLibraryTokens? {
-        guard let bearer = await store.accessToken(), !bearer.isEmpty else { return nil }
-        let clientToken = await store.clientToken()
-        return SpotifyLibraryTokens(bearer: bearer, clientToken: clientToken)
-    }
-}
-
 @MainActor
 private final class StaticArtworkModelBox {
     weak var model: AppModel?
