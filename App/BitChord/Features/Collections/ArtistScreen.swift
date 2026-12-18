@@ -58,12 +58,6 @@ struct ArtistScreen: View {
         .accessibilityIdentifier("screen.artist")
     }
 
-    private var artistBarVisibility: Visibility {
-        guard scrolled else { return .hidden }
-        if #available(iOS 26.0, *) { return .automatic }
-        return .visible
-    }
-
     @ViewBuilder
     private func content(page: DetailPage, palette: ArtworkPalette, size: CGSize, topInset: CGFloat) -> some View {
         let artHeight = detailArtHeight(size: size, topInset: topInset, isArtist: true)
