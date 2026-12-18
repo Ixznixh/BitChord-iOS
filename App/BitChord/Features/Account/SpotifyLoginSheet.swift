@@ -1,11 +1,13 @@
 import BitChordCore
+import InnerTube
 import SwiftUI
 import WebKit
 
-/// Clears only Spotify cookies and web storage so disconnecting forgets the Spotify session
-/// without disturbing YouTube Music's Google sign-in cookies.
-enum SpotifySessionCleaner {
-    private static let spotifyDomains = ["spotify.com", "open.spotify.com", "accounts.spotify.com", "www.spotify.com"]
+/// The Spotify account (ports auth/SpotifyLoginScreen.kt and the Spotify group of
+/// AccountAndScrobblingScreen.kt): the pages the sign-in may visit, the cookie it keeps, and the
+/// Account row's state. The `sp_dc` cookie is the one Spotify Canvas already reads, as on Android.
+@MainActor
+enum SpotifyAccount {
     private static let loginHostSuffixes = ["spotify.com", "scdn.co", "google.com", "gstatic.com", "facebook.com", "apple.com"]
 
     static func isAllowedLoginHost(_ url: URL?) -> Bool {
@@ -14,29 +16,40 @@ enum SpotifySessionCleaner {
         return loginHostSuffixes.contains { host == $0 || host.hasSuffix(".\($0)") }
     }
 
+    /// `sp_dc` from a cookie set for spotify.com or one of its subdomains, never blank.
     static func extractSpDcCookie(from cookies: [HTTPCookie]) -> String? {
         cookies.first {
             $0.name == "sp_dc"
-                && $0.domain.lowercased().contains("spotify.com")
+                && isSpotifyDomain($0.domain)
                 && !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }?.value
     }
 
-    @MainActor
-    static func clearWebSession() async {
-        let store = WKWebsiteDataStore.default()
-        let cookies = await store.httpCookieStore.allCookies()
-        for cookie in cookies where spotifyDomains.contains(where: { cookie.domain.lowercased().contains($0) }) {
-            await store.httpCookieStore.deleteCookie(cookie)
-        }
-        let types = WKWebsiteDataStore.allWebsiteDataTypes()
-        let records = await store.dataRecords(ofTypes: types)
-        let spotifyRecords = records.filter { record in
-            spotifyDomains.contains { record.displayName.lowercased().contains($0) }
-        }
-        if !spotifyRecords.isEmpty {
-            await store.removeData(ofTypes: types, for: spotifyRecords)
-        }
+    private static func isSpotifyDomain(_ domain: String) -> Bool {
+        var domain = domain.lowercased()
+        if domain.hasPrefix(".") { domain.removeFirst() }
+        return domain == "spotify.com" || domain.hasSuffix(".spotify.com")
+    }
+
+    /// Presents as Safari, as the other web logins do, and keeps nothing once the sheet closes.
+    static func loginWebViewConfiguration() -> WKWebViewConfiguration {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.applicationNameForUserAgent = YouTubeWebLogin.safariApplicationName
+        return configuration
+    }
+
+    static func isConnected(_ settings: AppSettings) -> Bool {
+        !settings.spotifySpdcToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    static func subtitle(_ settings: AppSettings) -> String {
+        isConnected(settings) ? L10n.connected : L10n.tapToConnect
+    }
+
+    /// Forgets the cookie. Spotify Canvas uses the same one, so it turns off too, as on Android.
+    static func disconnect(_ settings: AppSettings) {
+        settings.spotifySpdcToken = ""
     }
 }
 
@@ -45,13 +58,10 @@ struct SpotifyLoginSheet: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
 
-    var onConnected: ((String) -> Void)?
-
     var body: some View {
         NavigationStack {
             SpotifyLoginWebView { token in
                 settings.spotifySpdcToken = token
-                onConnected?(token)
                 dismiss()
             }
             .ignoresSafeArea(edges: .bottom)
@@ -75,9 +85,7 @@ private struct SpotifyLoginWebView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
-        let webView = WKWebView(frame: .zero, configuration: config)
+        let webView = WKWebView(frame: .zero, configuration: SpotifyAccount.loginWebViewConfiguration())
         webView.navigationDelegate = context.coordinator
         webView.isOpaque = false
         webView.backgroundColor = UIColor(red: 18 / 255, green: 18 / 255, blue: 18 / 255, alpha: 1)
@@ -101,7 +109,7 @@ private struct SpotifyLoginWebView: UIViewRepresentable {
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
         ) {
-            let allowed = SpotifySessionCleaner.isAllowedLoginHost(navigationAction.request.url)
+            let allowed = SpotifyAccount.isAllowedLoginHost(navigationAction.request.url)
             decisionHandler(allowed ? .allow : .cancel)
         }
 
@@ -111,8 +119,11 @@ private struct SpotifyLoginWebView: UIViewRepresentable {
                   url.host?.lowercased() == "open.spotify.com" else { return }
             Task { @MainActor in
                 let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
-                guard !delivered, let token = SpotifySessionCleaner.extractSpDcCookie(from: cookies) else { return }
+                guard !delivered, let token = SpotifyAccount.extractSpDcCookie(from: cookies) else { return }
                 delivered = true
+                // Hidden before handing over, so the web player it landed on doesn't flash up as
+                // the sheet closes (as on Android).
+                webView.isHidden = true
                 onConnected(token)
             }
         }

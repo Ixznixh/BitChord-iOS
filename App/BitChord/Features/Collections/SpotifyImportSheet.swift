@@ -3,126 +3,174 @@ import InnerTube
 import Integrations
 import SwiftUI
 
-/// Sheet for importing a public Spotify playlist into YouTube Music (ports `SpotifyImportAlert.kt`).
+/// Sheet for importing a public Spotify playlist into YouTube Music, or onto this device when signed
+/// out (ports `SpotifyImportAlert.kt`).
+/// Given a playlist already read (a Spotify page's tracks), it skips the link and imports that.
 struct SpotifyImportSheet: View {
+    private let preloaded: SpotifyPlaylistImporter.Playlist?
+
+    init(playlist: SpotifyPlaylistImporter.Playlist? = nil) {
+        preloaded = playlist
+    }
+
     @Environment(AppModel.self) private var model
-    @Environment(AppSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
 
-    @State private var link = ""
-    @State private var statusMessage: String?
-    @State private var isWorking = false
-    @State private var importWritten = false
-    @State private var unmatchedCount = 0
-    @State private var showingConnectedLibrary = false
+    /// Android's IMPORT_LANGUAGES. They go into the search query, so they stay English.
+    private static let languages = [
+        "Tamil", "Telugu", "Kannada", "Malayalam", "Hindi", "English", "Multilingual", noPreference, manual,
+    ]
+    private static let noPreference = "No Preference"
+    private static let manual = "Manual / Other"
 
-    private var service: CollectionsService { CollectionsStore.shared(for: model).service }
+    @State private var link = ""
+    @State private var language = SpotifyImportSheet.noPreference
+    @State private var typedLanguage = ""
+    @State private var privacy = PlaylistPrivacy.private
+    @State private var statusMessage: String?
+    @State private var failed = false
+    @State private var isWorking = false
+    /// The songs that weren't found, once the playlist is made; the sheet then lists only these.
+    @State private var unmatched: [SpotifyPlaylistImporter.Track]?
+
+    private var store: CollectionsStore { CollectionsStore.shared(for: model) }
+    private var signedIn: Bool { store.service.isSignedIn }
+    private var canImport: Bool {
+        !isWorking && (preloaded != nil || !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField(L10n.spotifyImportHint, text: $link)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                } footer: {
-                    Text(L10n.spotifyImportDescription)
-                }
-
-                if !settings.spotifySpdcToken.isEmpty {
+                if let unmatched {
                     Section {
-                        Button {
-                            showingConnectedLibrary = true
-                        } label: {
-                            HStack(spacing: 12) {
-                                SpotifyLogo(size: 22)
-                                Text(L10n.spotifyLibrarySubtitle)
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
+                        ForEach(Array(unmatched.enumerated()), id: \.offset) { _, track in
+                            Text(track.artist.isEmpty ? track.title : "\(track.title) · \(track.artist)")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    } header: {
+                        Text(L10n.spotifyImportUnmatched(unmatched.count))
+                    }
+                } else {
+                    if let preloaded {
+                        Section {
+                            LabeledContent(preloaded.name, value: L10n.songCountPlural(preloaded.tracks.count))
+                        }
+                    } else {
+                        Section {
+                            TextField(L10n.spotifyImportHint, text: $link)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.URL)
+                                .submitLabel(.go)
+                                .onSubmit { if canImport { Task { await runImport() } } }
+                                .disabled(isWorking)
+                        } footer: {
+                            Text(signedIn ? L10n.spotifyImportDescription : L10n.spotifyImportDescriptionLocal)
+                        }
+                    }
+
+                    Section {
+                        Picker(L10n.spotifyImportLanguagePreference, selection: $language) {
+                            ForEach(Self.languages, id: \.self) { Text($0).tag($0) }
+                        }
+                        .pickerStyle(.menu)
+                        if language == Self.manual {
+                            TextField(L10n.spotifyImportLanguageHint, text: $typedLanguage)
+                                .submitLabel(.done)
+                        }
+                    }
+                    .disabled(isWorking)
+
+                    // Signed out it is saved on this device, which has no audience to choose
+                    // (SpotifyImportAlert.kt).
+                    if signedIn {
+                        Section(L10n.whoCanSeeIt) {
+                            Picker(L10n.whoCanSeeIt, selection: $privacy) {
+                                // Android labels these with the enum's own English words too (Models.kt).
+                                ForEach(PlaylistPrivacy.allCases, id: \.self) { Text($0.label).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .disabled(isWorking)
+                        }
+                    }
+
+                    if let statusMessage {
+                        Section {
+                            HStack(spacing: 10) {
+                                if isWorking { ProgressView() }
+                                Text(statusMessage)
+                                    .font(.footnote)
+                                    .foregroundStyle(failed ? Color.red : Color.secondary)
                             }
                         }
                     }
                 }
-
-                if let statusMessage {
-                    Section {
-                        HStack(spacing: 10) {
-                            if isWorking { ProgressView() }
-                            Text(statusMessage)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                        if unmatchedCount > 0 {
-                            Text(L10n.spotifyImportUnmatched(unmatchedCount))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
             }
-            .navigationTitle(L10n.spotifyImportTitle)
+            .navigationTitle(L10n.importSpotify)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.cancel) { dismiss() }
-                        .disabled(isWorking)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.spotifyImportButton) {
-                        Task { await runImport() }
+                if unmatched != nil {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(L10n.done) { dismiss() }
                     }
-                    .disabled(isWorking || importWritten || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } else {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(L10n.cancel) { dismiss() }
+                            .disabled(isWorking)
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(L10n.spotifyImportButton) {
+                            Task { await runImport() }
+                        }
+                        .disabled(!canImport)
+                    }
                 }
             }
-            .navigationDestination(isPresented: $showingConnectedLibrary) {
-                SpotifyLibraryScreen()
+            .onChange(of: link) {
+                // Editing the link clears a failure, as Android's field does.
+                if failed {
+                    statusMessage = nil
+                    failed = false
+                }
             }
         }
         .interactiveDismissDisabled(isWorking)
+        .accessibilityIdentifier("sheet.spotifyImport")
     }
 
     @MainActor
     private func runImport() async {
-        guard let playlistId = SpotifyPlaylistImporter.parsePlaylistID(from: link) else {
-            statusMessage = L10n.spotifyImportInvalid
-            return
-        }
-        let listener = service.listenerKey
         isWorking = true
-        unmatchedCount = 0
-        statusMessage = L10n.spotifyImportFetching
+        failed = false
+        statusMessage = preloaded.map { L10n.spotifyImportMatching(0, $0.tracks.count) } ?? L10n.spotifyImportFetching
+        let repository = model.repository
+        let router = model.router
         do {
-            let playlist = try await SpotifyPlaylistImporter.fetchPlaylist(id: playlistId)
-            var matchedIds: [String] = []
-            var missed = 0
-            for (index, track) in playlist.tracks.enumerated() {
-                statusMessage = L10n.spotifyImportMatching(index + 1, playlist.tracks.count)
-                if let results = try? await model.repository.search(query: track.searchQuery, filter: .songs),
-                   let videoId = results.compactMap(\.song).first?.videoId {
-                    matchedIds.append(videoId)
-                } else {
-                    missed += 1
-                }
+            let playlist: SpotifyPlaylistImporter.Playlist
+            if let preloaded {
+                playlist = preloaded
+            } else if let playlistId = SpotifyPlaylistImporter.parsePlaylistID(from: link) {
+                playlist = try await SpotifyPlaylistImporter.fetchPlaylist(id: playlistId)
+            } else {
+                throw SpotifyPlaylistImporter.ImportError.invalidLink
             }
-            guard !matchedIds.isEmpty else {
-                statusMessage = L10n.spotifyImportNone
-                isWorking = false
-                return
-            }
-            let outcome = try await SpotifyImportWriter.write(title: playlist.name, ids: matchedIds,
-                                                               service: service, listener: listener)
-            importWritten = true
-            unmatchedCount = missed
-            statusMessage = outcome.complete ? L10n.spotifyImportDone(playlist.name)
-                : L10n.spotifyImportPartial(outcome.confirmedCount, outcome.requestedCount)
-            await CollectionsStore.shared(for: model).refreshLibrary()
-            if missed == 0 && outcome.complete { dismiss() }
+            let missed = try await SpotifyImport.run(playlist, language: language == Self.manual ? typedLanguage : language,
+                                                     privacy: privacy, store: store, search: { query in
+                // As ModuleAdapters' match does: nothing is searched while YouTube is refusing this network.
+                try await YouTubeNetworkBlock.shared.waitForCooldown()
+                return try await repository.searchSignedOut(query: query, filter: .songs).compactMap(\.song)
+            }, progress: { done, total in
+                statusMessage = L10n.spotifyImportMatching(done, total)
+            }, open: { item in
+                router.open(.playlist(browseId: item.browseId, seed: item))
+            })
+            if missed.isEmpty { dismiss() } else { unmatched = missed }
         } catch {
-            statusMessage = L10n.spotifyImportFailed(error.localizedDescription)
+            statusMessage = SpotifyImport.message(for: error)
+            failed = true
         }
         isWorking = false
     }

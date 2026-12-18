@@ -71,8 +71,9 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var phoneConnect = PhoneConnectService(player: player)
     let accounts: YouTubeAccountManager
     let sourceRegistry: SourceRegistry
-    /// Whether the app is on screen (ui/ForegroundState.kt): work that only feeds the screen
-    /// (position polling, canvas video) stops while it isn't.
+    /// Whether the app is on screen (ui/ForegroundState.kt): the canvas video and the lyrics
+    /// panel stop while it isn't. Inactive still counts as on screen: Control Center or a
+    /// notification over the app leaves it visible, and the cover keeps moving as Apple's do.
     private(set) var isInForeground = true
     /// Bumped after the in-app language changes (LanguageBundle.override), so the whole tree is
     /// rebuilt with the new strings and layout direction without a relaunch.
@@ -100,7 +101,7 @@ final class AppModel {
     @ObservationIgnored let palettes: ArtworkPaletteCache
     @ObservationIgnored let launch: AppLaunchOptions
 
-    /// Lyrics from the sixteen providers, with InnerTube's signed-in client behind the two YouTube ones.
+    /// Lyrics from every built-in provider, with InnerTube's signed-in client behind the two YouTube ones.
     @ObservationIgnored private(set) lazy var lyrics = LyricsRepository(
         session: BitChordHTTP.session,
         innerTube: InnerTubeLyricsClient(client: innerTube),
@@ -155,7 +156,6 @@ final class AppModel {
     /// and genres.
     @ObservationIgnored private(set) lazy var replayEnrichment: ReplayEnrichment = {
         let repository = self.repository
-        let lastFMKey = (Bundle.main.object(forInfoDictionaryKey: "LASTFM_API_KEY") as? String) ?? ""
         return ReplayEnrichment(
             stats: replayStats,
             facts: replayFacts,
@@ -167,7 +167,7 @@ final class AppModel {
                 }
                 return nil
             },
-            topTags: { await LastFMArtistTags.fetch(artist: $0, apiKey: lastFMKey, session: BitChordHTTP.session) }
+            genres: { await MusicBrainzArtistGenres.fetch(artist: $0, session: BitChordHTTP.session) }
         )
     }()
 
@@ -235,7 +235,7 @@ final class AppModel {
 
     /// Where Listen Together's party server lives unless the listener typed another (Android's
     /// `LISTEN_TOGETHER_SERVER` build default).
-    static let defaultPartyServer = "https://bitchord-listen-together.onrender.com"
+    static let defaultPartyServer = "https://api.bitchord.kushagrasingh.in"
 
     @ObservationIgnored private var started = false
     @ObservationIgnored private var observers: [PlaybackEventObserver] = []
@@ -249,7 +249,8 @@ final class AppModel {
         network: any NetworkStatusProviding,
         innerTube: InnerTubeClient,
         audioCache: AudioStreamCache?,
-        launch: AppLaunchOptions
+        launch: AppLaunchOptions,
+        lastPlayed: LastPlayedStore = .standard()
     ) {
         self.settings = settings
         self.likeState = likeState
@@ -311,7 +312,7 @@ final class AppModel {
         ))
         queue = PlaybackQueueController(
             settings: settings,
-            lastPlayed: .standard(),
+            lastPlayed: lastPlayed,
             partyStash: .standard(),
             radioSource: InnerTubeRadioSource(repository: repository),
             sleepTimer: SleepTimer()
@@ -333,6 +334,7 @@ final class AppModel {
         sources.isUnmetered = { [network] in network.status.isOnline && network.status.isMetered != true }
         player = PlayerController(engine: engine, queue: queue, settings: settings, sources: sources, likeState: likeState, processors: processors)
         sources.isPlaying = { [weak player = self.player] videoId in player?.currentSong?.videoId == videoId }
+        sources.isQueued = { [weak player = self.player] videoId in player?.queue.state.songs.contains { $0.videoId == videoId } ?? false }
         // A couple of seconds of sound: the track playing has its start before anything ahead is looked up.
         sources.isSounding = { [weak player = self.player] in player.map { $0.isPlaying && $0.position >= 2 } ?? true }
         // Off: JioSaavn, quick enough to ask for the next track before it plays.
@@ -379,7 +381,7 @@ final class AppModel {
 
         let upgradeSearch = SourceUpgradeSearch(resolver: sourceResolver, registry: sourceRegistry, request: { ceiling.currentRequest })
         qualityUpgrades = QualityUpgradeController(
-            upgrade: QualityUpgrade(search: upgradeSearch, requestForNow: { ceiling.currentRequest }),
+            upgrade: QualityUpgrade(search: upgradeSearch, requestForNow: { ceiling.currentRequest }, atmosWanted: sources.atmosAllowed),
             search: upgradeSearch,
             settings: settings
         )
@@ -410,8 +412,11 @@ final class AppModel {
     static func live(launch: AppLaunchOptions = .current) -> AppModel {
         // Before anything that logs: the file opens with the build and the device, or stays off.
         DiagnosticLog.shared.setEnabled(AppSettings.shared.keepDiagnosticLog, header: DiagnosticLog.launchHeader())
+        CrashReports.shared.start()
         // First, before any cache opens: the first launch of a new build drops what the old one
         // wrote, the audio cache an earlier build left in Caches included.
+        // Before that: the wipe records this build, and an install that has no record yet is new.
+        Welcome.settle(hadPriorLaunch: launch.isUITest || AppSettings.shared.hasRecordedVersion)
         VersionUpdateWipe.run(settings: .shared)
         // Then whatever is still in Caches (where iOS may purge it) moves to the audio cache's home.
         AudioStreamCache.moveCache()
@@ -485,7 +490,8 @@ final class AppModel {
             automixBudget.value = AutomixAnalysisBudget(mode)
         })
         listenTogether.start()
-        // What Replay already knows about each artist, and whether it may ask Last.fm for genres.
+        // What Replay already knows about each artist, and whether it may ask MusicBrainz for
+        // genres.
         let facts = replayFacts
         Task.detached { facts.load() }
         trackers.append(ChangeTracker.track({ [settings] in ReplayText.genresAvailable(settings: settings) }) { facts.genresEnabled = $0 })
@@ -530,7 +536,7 @@ final class AppModel {
 
         let widgetObserver = WidgetSnapshotObserver(player: player)
         let observers: [PlaybackEventObserver] = [
-            ScrobblingObserver(settings: settings),
+            ScrobblingObserver(settings: settings, network: network),
             ResonanceObserver(settings: .shared),
             DiscordPresenceObserver(
                 settings: settings,
@@ -557,6 +563,8 @@ final class AppModel {
             player.restore()
         }
         widgetObserver.seedFromHistory(replayStats.exportAll().flatMap(\.tracks))
+        // The rest reads the Keychain and asks YouTube: not from a unit test.
+        guard launch.integratesWithSystem else { return }
         Task { [weak self] in
             guard let self else { return }
             await self.accounts.restore()
@@ -575,7 +583,7 @@ final class AppModel {
     }
 
     func scenePhaseChanged(_ phase: ScenePhase) {
-        isInForeground = phase == .active
+        isInForeground = phase != .background
         if phase == .active {
             // Activation diagnostics. One cheap line per activation so a user's pasted log can answer:
             // which build, which kind of in-app page was on top (for example the sign-in web view),
@@ -610,6 +618,9 @@ final class AppModel {
 
     /// A URL opened into the app (`onOpenURL`, a Universal Link, the Share Extension).
     func open(_ url: URL) {
+        // A cold launch can hand the app its first link before the UI's task has started it, and
+        // the queue the link plays or opens on is only there once it has. Idempotent.
+        start()
         guard let link = DeepLink.parse(url) else { return }
         handle(link)
     }
@@ -750,8 +761,7 @@ extension LyricsPreferences {
             prioritizeSyllableSync: settings.prioritizeSyllableSync,
             offsetMs: settings.lyricsOffsetMs,
             translationLanguage: settings.translationLanguage,
-            blurUnfocusedLines: settings.lyricsBlur,
-            paxSenixAPIKey: settings.paxSenixApiKey
+            blurUnfocusedLines: settings.lyricsBlur
         )
     }
 }
