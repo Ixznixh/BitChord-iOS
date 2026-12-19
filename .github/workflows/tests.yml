@@ -136,7 +136,7 @@ jobs:
           # shellcheck disable=SC2086 # XCB_FLAGS is a list of flags
           bash scripts/ci-build-with-progress.sh "$RUNNER_TEMP/build.log" \
             xcodebuild build-for-testing $XCB_FLAGS \
-            -destination "generic/platform=iOS Simulator" \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -derivedDataPath .derived-ci -clonedSourcePackagesDirPath .spm \
             -jobs 2 ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO
           echo "build-for-testing succeeded."
