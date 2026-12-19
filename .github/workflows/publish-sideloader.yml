@@ -31,9 +31,16 @@ jobs:
         run: |
           set -euo pipefail
           git show "$REQUEST_SHA:distribution/publish.json" > "$RUNNER_TEMP/publish.json"
-          jq -e '.deviceTested == true and (.runId | type == "number" and . > 0 and floor == .) and (.notes | type == "string" and length > 0)' "$RUNNER_TEMP/publish.json" >/dev/null
+          jq -e '((.deviceTested == true and ((.channel // "stable") == "stable")) or (.deviceTested == false and .channel == "candidate")) and (.runId | type == "number" and . > 0 and floor == .) and (.notes | type == "string" and length > 0)' "$RUNNER_TEMP/publish.json" >/dev/null
           RUN_ID=$(jq -r '.runId' "$RUNNER_TEMP/publish.json")
-          jq -r '.notes' "$RUNNER_TEMP/publish.json" > "$RUNNER_TEMP/release-notes.md"
+          CHANNEL=$(jq -r '.channel // "stable"' "$RUNNER_TEMP/publish.json")
+          echo "PUBLICATION_CHANNEL=$CHANNEL" >> "$GITHUB_ENV"
+          if [ "$CHANNEL" = candidate ]; then
+            printf '%s\n\n' 'Testing release — passed automated CI and IPA verification; physical iPhone validation is pending.' > "$RUNNER_TEMP/release-notes.md"
+          else
+            : > "$RUNNER_TEMP/release-notes.md"
+          fi
+          jq -r '.notes' "$RUNNER_TEMP/publish.json" >> "$RUNNER_TEMP/release-notes.md"
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/run.json"
           jq -e '.status == "completed" and .conclusion == "success" and .head_branch == "independent-base" and (.path | startswith(".github/workflows/tests.yml"))' "$RUNNER_TEMP/run.json" >/dev/null
           SHA=$(jq -r '.head_sha' "$RUNNER_TEMP/run.json")
@@ -69,15 +76,30 @@ jobs:
           TAG=$(jq -r '.tag' "$RUNNER_TEMP/release.json")
           VERSION=$(jq -r '.version' "$RUNNER_TEMP/release.json")
           BUILD=$(jq -r '.build' "$RUNNER_TEMP/release.json")
+          TITLE="BitChord $VERSION ($BUILD) — bubu"
+          RELEASE_FLAGS=(--prerelease=false)
+          if [ "$PUBLICATION_CHANNEL" = candidate ]; then
+            TITLE="$TITLE (Testing)"
+            RELEASE_FLAGS=(--prerelease)
+          fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish > "$RUNNER_TEMP/existing.json" 2>/dev/null; then
-            jq -e --arg sha "$RELEASE_SHA" '.isDraft == false and .isPrerelease == false and .targetCommitish == $sha' "$RUNNER_TEMP/existing.json" >/dev/null
+            jq -e --arg sha "$RELEASE_SHA" '.isDraft == false and .targetCommitish == $sha' "$RUNNER_TEMP/existing.json" >/dev/null
+            if [ "$PUBLICATION_CHANNEL" = candidate ]; then
+              # A test request must never relabel an approved release as a candidate.
+              jq -e '.isPrerelease == true' "$RUNNER_TEMP/existing.json" >/dev/null
+            fi
           else
             gh release create "$TAG" "$IPA" --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" \
-              --title "BitChord $VERSION ($BUILD) — bubu" --notes-file "$RUNNER_TEMP/release-notes.md"
+              --title "$TITLE" --notes-file "$RUNNER_TEMP/release-notes.md" "${RELEASE_FLAGS[@]}"
           fi
           mkdir -p "$RUNNER_TEMP/published"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$(basename "$IPA")" --dir "$RUNNER_TEMP/published"
           cmp "$IPA" "$RUNNER_TEMP/published/$(basename "$IPA")"
+          # Promote only after device approval, and only with the same verified bytes.
+          if [ "$PUBLICATION_CHANNEL" = stable ]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false \
+              --title "$TITLE" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
 
       - name: Update the sideloader and in-app sources together
         run: |

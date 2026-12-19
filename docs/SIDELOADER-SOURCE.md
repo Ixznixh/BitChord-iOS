@@ -8,6 +8,12 @@ https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/source.j
 
 The source is free, shows developer name **bubu**, preserves the BitChord app name and bundle identifier, and hosts IPA downloads on the fork's public GitHub Releases. It is intentionally empty until a validated IPA is published. It does not install through AltStore PAL, which uses a different distribution and notarization flow.
 
+## Publish a testing release before device validation
+
+Only with the owner's explicit approval, a CI-verified candidate may be made available in this same source by setting `"channel": "candidate"` and `"deviceTested": false` in the publication request, together with the run ID and release notes. This is a public GitHub prerelease; both source manifests explicitly identify it as testing and not yet physically validated. It must pass the same CI, IPA validation and asset comparison as a stable release. Never mark a device test as passed until it was actually performed.
+
+To promote the same artifact after physical testing, set `"channel": "stable"` and `"deviceTested": true` with the same run ID and final notes. The release asset must be identical before promotion. If a candidate needs to be withdrawn, remove that build's entries from both source manifests in one commit (restore the previous approved manifests, if any). This removes its listing/update offer after refresh; installed copies are not automatically uninstalled.
+
 ## Publish a release after device validation
 
 1. Wait for a full Tests workflow on `independent-base` to finish successfully, including verified IPA packaging. Download and test that exact IPA on an iPhone.
@@ -15,7 +21,7 @@ The source is free, shows developer name **bubu**, preserves the BitChord app na
 3. The publisher checks the successful run and the verified IPA job, downloads the matching artifact, validates the code signature, reads app and extension permissions and the version from the IPA, publishes it under the correct Git tag, then downloads the release asset and compares bytes. Only then does it update both feeds.
 4. Refresh the source in the sideloader and check the listing and update installation. Keep the same signing identity and bundle identifiers; remove the original developer's source rather than uninstalling your app.
 
-The release job runs only on an explicit request committed to the fork's own branch. It will not publish from a pull request, an unsuccessful run, or an older version. Other project contributors retain their credits in the repository.
+The release job runs only on an explicit request committed to the fork's own branch. It will not publish an unsuccessful run or an older version. Other project contributors retain their credits in the repository.
 
 If the release is created but the subsequent feed push fails (for example, a concurrent change), rerun the publication job against the latest branch. It checks the already existing release asset before attempting to update the feeds.
 
@@ -23,7 +29,7 @@ If the release is created but the subsequent feed push fails (for example, a con
 
 Install the first independent build (Build 22 or later) once. Earlier builds may still check the original developer's release source; adding our sideloader source does not change the updater embedded in those old IPAs.
 
-With the independent build installed, every new approved release published by the workflow is announced in the app. At launch, BitChord checks our `updates/channel.json` after a short delay, compares both marketing version and build number, and presents the existing Software Update sheet when a newer release is available. What's New displays the published release notes, Download Now opens this fork's GitHub Releases, and Remind Me Later dismisses the sheet until a future launch. The Home update arrow reopens it. This is a launch-time check, not an APNs notification, and untested commits are never advertised as releases.
+With the independent build installed, every new approved release published by the workflow is announced in the app. At launch, BitChord checks our `updates/channel.json` after a short delay, compares both marketing version and build number, and presents the existing Software Update sheet when a newer release is available. What's New displays the published release notes, Download Now opens this fork's GitHub Releases, and Remind Me Later dismisses the sheet until a future launch. The Home update arrow reopens it. This is a launch-time check, not an APNs notification, and commits without successful full CI and verified IPA packaging are never advertised as releases. Device testing is required for a stable release.
 
 Write the release notes with a short introductory paragraph and optional Markdown headings and bullets. The same notes appear in the sideloader's What's New and the in-app notice. Example structure (replace the bullets with verified changes for each release):
 

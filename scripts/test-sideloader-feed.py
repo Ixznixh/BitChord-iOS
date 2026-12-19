@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline regression checks for synchronized store and in-app release feeds."""
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -63,6 +64,7 @@ class UpdatePublicationTests(unittest.TestCase):
         self.assertEqual(store["featuredApps"], [publisher.BUNDLE])
         self.assertEqual(update, {"version": "1.0.4", "buildVersion": "22", "localizedDescription": notes})
         self.assertEqual(app["versions"][0]["localizedDescription"], notes)
+        self.assertEqual(app["versions"][0]["sha256"], hashlib.sha256(b"test fixture").hexdigest())
         self.assertEqual(app["versions"][0]["downloadURL"],
                          "https://github.com/Ixznixh/BitChord-iOS/releases/download/v1.0.4-build22/BitChord-1.0.4-22.ipa")
 

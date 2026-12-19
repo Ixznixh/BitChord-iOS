@@ -2,6 +2,7 @@
 """Prepare source manifests from a verified, extracted IPA, before publishing it."""
 import argparse
 import datetime as dt
+import hashlib
 import json
 import pathlib
 import plistlib
@@ -72,11 +73,14 @@ def prepare(root, output, ipa, app, notes):
             raise ValueError("Refusing to publish an older build")
     download = f"https://github.com/{REPO}/releases/download/{tag}/{ipa.name}"
     date = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
     entry = {"version": version, "buildVersion": build, "date": date,
+             "sha256": digest,
              "localizedDescription": notes, "downloadURL": download, "size": ipa.stat().st_size,
              "minOSVersion": app_info["MinimumOSVersion"]}
     if previous and current_key == version_key(previous[0]["version"], previous[0]["buildVersion"]):
-        if previous[0]["downloadURL"] != download or previous[0]["size"] != entry["size"]:
+        if (previous[0]["downloadURL"] != download or previous[0]["size"] != entry["size"]
+                or previous[0].get("sha256", digest) != digest):
             raise ValueError("Existing release version conflicts with this IPA")
         entry["date"] = previous[0]["date"]
     history = [entry, *[r for r in previous if version_key(r["version"], r["buildVersion"]) != current_key]]
