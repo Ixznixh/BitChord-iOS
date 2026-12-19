@@ -533,6 +533,7 @@ struct PlayerActionRow: View {
     var onOpenOutput: () -> Void
     var onParty: () -> Void
     var showSmartDJ = false
+    var reduceDynamicBlur = false
 
     @State private var shuffleTaps = PlayerTapThrottle(window: PlayerTapThrottle.shuffle)
     @State private var autoplayTaps = PlayerTapThrottle(window: PlayerTapThrottle.autoplay)
@@ -564,7 +565,7 @@ struct PlayerActionRow: View {
     }
 
     private var queueModes: some View {
-        Pill {
+        Pill(reduceBlur: reduceDynamicBlur) {
             PillSegment(symbol: AppSymbol.shuffle, highlighted: shuffleEnabled, width: 52,
                         label: shuffleEnabled ? L10n.shuffleOn : L10n.shuffleOff) {
                 guard shuffleTaps.allow() else { return }
@@ -596,7 +597,7 @@ struct PlayerActionRow: View {
     }
 
     private var outputPill: some View {
-        Pill {
+        Pill(reduceBlur: reduceDynamicBlur) {
             PillSegment(symbol: "headphones", highlighted: false, width: showSmartDJ ? 56 : 64, label: L10n.audioOutput) {
                 Haptics.shared.play(.tap)
                 onOpenOutput()
@@ -786,13 +787,30 @@ private struct BottomGlyph: View {
 /// Several controls joined into one capsule by hairlines: the shape the player uses for a set of
 /// choices that answer the same question.
 private struct Pill<Content: View>: View {
+    var reduceBlur = false
     @ViewBuilder var content: Content
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    var body: some View {
+    private var segments: some View {
         HStack(spacing: 0) { content }
             .frame(height: 44)
-            .background(Capsule().fill(Color.white.opacity(0.12)))
             .clipShape(Capsule())
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if reduceBlur || reduceTransparency {
+            // Respect the user's power/visibility preference, rather than rendering a live blur.
+            segments.background(Capsule().fill(Color.white.opacity(0.12)))
+        } else if #available(iOS 26.0, *) {
+            // One continuous glass surface behind the separate buttons. Keep the border and
+            // highlights outside the clipped content so the capsule retains its glass edge.
+            segments.glassEffect(.regular, in: Capsule())
+        } else {
+            segments
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75))
+        }
     }
 }
 

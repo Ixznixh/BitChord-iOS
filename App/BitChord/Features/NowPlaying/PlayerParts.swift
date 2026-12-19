@@ -325,7 +325,8 @@ struct PlayerActions: View {
                 onToggleAutoplay: { player.toggleAutoplay() },
                 onOpenOutput: { model.sheet = .output },
                 onParty: openListenTogether,
-                showSmartDJ: player.queue.smartDJAvailable
+                showSmartDJ: player.queue.smartDJAvailable,
+                reduceDynamicBlur: app.settings.reduceDynamicBlur
             )
             PlayerOutputCaption(
                 outputName: PlayerOutputLabel.activeName(
