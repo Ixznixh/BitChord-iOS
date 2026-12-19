@@ -75,6 +75,26 @@ public final class PlaybackQueueController {
     private let partyStash: PartyPersonalQueueStash?
     private let autoplayLoader: AutoplayLoader?
 
+    /// Smart DJ is opt-in for this listening session; ordinary AutoPlay preferences stay intact.
+    public private(set) var smartDJEnabled = false
+    public private(set) var smartDJVibe: SmartDJVibe = .mix
+    public private(set) var smartDJVoiceEnabled = true
+    public private(set) var smartDJRevision = 0
+    @ObservationIgnored private var smartDJHistory: [Song] = []
+    @ObservationIgnored private var smartDJSkipped: [Song] = []
+    @ObservationIgnored private var smartDJSeen: [Song] = []
+    @ObservationIgnored private var smartDJRound = 0
+    @ObservationIgnored private var smartDJPlayed = 0
+    @ObservationIgnored private var smartDJQuickSkips = 0
+    @ObservationIgnored private var smartDJRequest: Song?
+    @ObservationIgnored public var smartDJRatings: (@MainActor () -> [String: LikeStatus])?
+    /// A nil event stops any ongoing commentary.
+    @ObservationIgnored public var onSmartDJAnnouncement: (@MainActor (String?) -> Void)?
+
+    public var smartDJAvailable: Bool { autoplayLoader != nil && !party.inParty }
+
+    private var recommendationsEnabled: Bool { isAutoplayEnabled || (smartDJEnabled && smartDJAvailable) }
+
     // Test seams.
     @ObservationIgnored var shuffler: QueueShuffle.Shuffler = QueueShuffle.randomShuffler
     @ObservationIgnored var autoplayEmptyRefreshDelay: Duration = AutoplayPolicy.emptyRefreshDelay
@@ -496,8 +516,19 @@ public final class PlaybackQueueController {
     public func skipToNext() -> QueueEditResult {
         guard !controlsLocked else { return .refusedByHost }
         guard let next = state.nextIndex else { return .ignored }
+        var refreshDJ = false
+        if smartDJEnabled, let song = state.currentSong {
+            if playheadMs < 30_000 {
+                smartDJSkipped = Array((smartDJSkipped + [song]).suffix(20))
+                smartDJQuickSkips = song.fromAutoplay ? smartDJQuickSkips + 1 : 0
+                refreshDJ = smartDJQuickSkips >= 2
+            } else {
+                smartDJQuickSkips = 0
+            }
+        }
         onLocalIntent?()
         commit(state.songs, currentIndex: next, change: .init(reason: .skipNext, playback: .keep, force: true))
+        if refreshDJ { switchSmartDJVibe() }
         return .done
     }
 
@@ -592,6 +623,10 @@ public final class PlaybackQueueController {
             partyAutoplayToggle?(enabled)
             return
         }
+        if smartDJEnabled, !enabled {
+            setSmartDJEnabled(false)
+            return
+        }
         cancelAutoplayLoad()
         if enabled {
             loadAutoplayForCurrentTrack()
@@ -602,6 +637,72 @@ public final class PlaybackQueueController {
             repeatAllStash = []
             repeatAllStashSeed = nil
         }
+    }
+
+    // MARK: - Smart DJ
+
+    public func setSmartDJEnabled(_ enabled: Bool, history: [Song] = []) {
+        guard enabled != smartDJEnabled, !enabled || smartDJAvailable else { return }
+        smartDJEnabled = enabled
+        smartDJRevision &+= 1
+        smartDJHistory = enabled ? Array(history.prefix(30)) : []
+        smartDJSkipped = []
+        smartDJSeen = []
+        smartDJRound = 0
+        smartDJPlayed = 0
+        smartDJQuickSkips = 0
+        smartDJRequest = nil
+        if enabled { smartDJVibe = .mix }
+        refreshSmartDJTail()
+        if enabled { announceSmartDJ("Smart DJ is on. Here's a mix for your listening taste.") }
+        else { onSmartDJAnnouncement?(nil) }
+    }
+
+    public func setSmartDJVoiceEnabled(_ enabled: Bool) {
+        smartDJVoiceEnabled = enabled
+        if !enabled { onSmartDJAnnouncement?(nil) }
+    }
+
+    public func setSmartDJVibe(_ vibe: SmartDJVibe) {
+        guard smartDJEnabled, smartDJAvailable else { return }
+        smartDJVibe = vibe
+        smartDJRevision &+= 1
+        smartDJRequest = nil
+        smartDJRound += 1
+        smartDJPlayed = 0
+        smartDJQuickSkips = 0
+        refreshSmartDJTail()
+        announceSmartDJ("Changing the mix. " + vibe.rawValue + ".")
+    }
+
+    public func switchSmartDJVibe() {
+        let modes = SmartDJVibe.allCases
+        let index = modes.firstIndex(of: smartDJVibe) ?? 0
+        setSmartDJVibe(modes[(index + 1) % modes.count])
+    }
+
+    public func setSmartDJRequest(_ song: Song) {
+        guard smartDJEnabled, smartDJAvailable, song.canStartStation else { return }
+        smartDJRequest = song
+        smartDJRevision &+= 1
+        smartDJRound = 0
+        smartDJPlayed = 0
+        smartDJQuickSkips = 0
+        refreshSmartDJTail()
+        announceSmartDJ("Let's try a mix inspired by " + song.artist + ".")
+    }
+
+    private func refreshSmartDJTail() {
+        cancelAutoplayLoad()
+        repeatAllStash = []
+        repeatAllStashSeed = nil
+        _ = dropAutoplayTracks()
+        loadAutoplayForCurrentTrack()
+    }
+
+    private func announceSmartDJ(_ message: String) {
+        guard smartDJEnabled, smartDJVoiceEnabled, smartDJAvailable else { return }
+        onSmartDJAnnouncement?(message)
     }
 
     // MARK: - Engine hooks
@@ -853,6 +954,16 @@ public final class PlaybackQueueController {
         // A different track is a fresh start for AutoPlay: it tops the queue back up to its ten
         // suggestions on every transition, so a freshly played suggestion is replaced by a new one
         // appended after those still waiting, instead of everything arriving at once at the end.
+        if smartDJEnabled, entryChanged, let song = state.currentSong {
+            if request.reason != .skipNext { smartDJQuickSkips = 0 }
+            smartDJSeen = Array((smartDJSeen + [song]).suffix(50))
+            if song.fromAutoplay, request.playback != .pause {
+                smartDJPlayed += 1
+                if smartDJPlayed == 1 || smartDJPlayed % 5 == 0 {
+                    announceSmartDJ("Keeping the mix going with " + song.artist + ".")
+                }
+            }
+        }
         cancelAutoplayLoad()
         loadAutoplayForCurrentTrack()
         timelineDidChange()
@@ -966,13 +1077,25 @@ public final class PlaybackQueueController {
         while !Task.isCancelled {
             guard autoplayWanted(), state.currentSong?.videoId == current.videoId else { return }
             let existing = settings.dontRepeatSuggestions ? state.songs + sessionSongHistory : state.songs
+            let selection = smartDJEnabled && smartDJAvailable
+                ? SmartDJSelection(vibe: smartDJVibe, history: smartDJHistory + [current],
+                                   ratings: smartDJRatings?() ?? [:], skipped: smartDJSkipped)
+                : nil
+            let seed: Song
+            if let request = smartDJRequest, selection != nil {
+                seed = smartDJRound == 0 ? request : current
+            } else {
+                seed = selection?.seed(current: current, round: smartDJRound) ?? current
+            }
+            let excluded = selection == nil ? existing : existing + smartDJSeen + smartDJSkipped
             var resolved: [Song] = []
             do {
-                resolved = try await autoplayLoader.loadTracks(existing: existing, seedSong: current, limit: remaining)
+                resolved = try await autoplayLoader.loadTracks(existing: excluded, seedSong: seed, limit: remaining, smartDJ: selection)
             } catch {
                 TrackLog.w("PlaybackQueue", "autoplay failed", error: error, about: current.videoId)
             }
-            guard !Task.isCancelled, autoplayWanted(), state.currentSong?.videoId == current.videoId else { return }
+            guard !Task.isCancelled, autoplayGeneration == generation, autoplayWanted(),
+                  state.currentSong?.videoId == current.videoId else { return }
 
             if !resolved.isEmpty {
                 if party.inParty {
@@ -988,7 +1111,16 @@ public final class PlaybackQueueController {
                         return
                     }
                 } else {
-                    appendItems(resolved)
+                    if selection != nil {
+                        // A manual queue edit or rating may have arrived during the request.
+                        let latestRatings = smartDJRatings?() ?? [:]
+                        resolved = resolved.filter { song in
+                            latestRatings[song.videoId] != .dislike &&
+                            !state.songs.contains(where: { QueueBuilder.isSameRecording($0, song) })
+                        }
+                        smartDJRound += 1
+                    }
+                    if !resolved.isEmpty { appendItems(resolved) }
                 }
                 if settings.dontRepeatSuggestions { sessionSongHistory += resolved }
                 return
@@ -1007,13 +1139,14 @@ public final class PlaybackQueueController {
                 return
             }
             remaining = AutoplayLoader.maxQueuedAutoplay
+            if selection != nil { smartDJRound += 1 }
         }
     }
 
     /// AutoPlay's preconditions: on, not under repeat-all, and — in a party — this device is the
     /// elected supplier.
     private func autoplayWanted() -> Bool {
-        guard isAutoplayEnabled, state.repeatMode != .all else { return false }
+        guard recommendationsEnabled, state.repeatMode != .all else { return false }
         if party.inParty { return isElectedSupplier(party) }
         return true
     }
@@ -1030,7 +1163,7 @@ public final class PlaybackQueueController {
     /// Re-arms AutoPlay when an edit exposes an empty tail.
     private func refreshAutoplayIfQueueEmpty() {
         guard AutoplayPolicy.queueNeedsRefresh(
-            enabled: isAutoplayEnabled,
+            enabled: recommendationsEnabled,
             repeatAll: state.repeatMode == .all,
             currentIndex: state.isEmpty ? -1 : state.currentIndex,
             itemCount: state.songs.count,
@@ -1082,7 +1215,7 @@ public final class PlaybackQueueController {
         // The seed is stale either way, so the queue can be topped up again for this track —
         // without this a refused stash left the queue with nothing after it at all.
         cancelAutoplayLoad()
-        guard !stashed.isEmpty, isAutoplayEnabled, state.currentSong?.videoId == seed else { return }
+        guard !stashed.isEmpty, recommendationsEnabled, state.currentSong?.videoId == seed else { return }
         // A track queued by hand during the loop isn't queued twice for having been in the mix.
         let present = Set(state.songs.map(\.videoId))
         let restored = stashed.filter { !present.contains($0.videoId) }
@@ -1094,6 +1227,19 @@ public final class PlaybackQueueController {
         let before = (old.code, old.partyAutoplayEnabled, AutoplayPolicy.supplierId(party: old))
         let after = (party.code, party.partyAutoplayEnabled, AutoplayPolicy.supplierId(party: party))
         guard before != after else { return }
+        if party.inParty, smartDJEnabled {
+            // Never change the party's canonical queue or preference.
+            smartDJEnabled = false
+            smartDJRevision &+= 1
+            smartDJHistory = []
+            smartDJSkipped = []
+            smartDJSeen = []
+            smartDJRequest = nil
+            repeatAllStash = []
+            repeatAllStashSeed = nil
+            cancelAutoplayLoad()
+            onSmartDJAnnouncement?(nil)
+        }
         if old.inParty, !party.inParty {
             // Out of the party, the queue held here is this user's own again, and the snapshot has to
             // describe it before the next playhead sample writes an index into it: nothing was

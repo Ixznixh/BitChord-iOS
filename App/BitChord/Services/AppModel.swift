@@ -68,6 +68,9 @@ final class AppModel {
     let searchHistory: SearchHistory
     let router: AppRouter
     let player: PlayerController
+    private(set) var smartDJPreparing = false
+    @ObservationIgnored private var smartDJPreparation: Task<Void, Never>?
+    @ObservationIgnored private var smartDJSpeech: AVSpeechSynthesizer?
     @ObservationIgnored private(set) lazy var phoneConnect = PhoneConnectService(player: player)
     let accounts: YouTubeAccountManager
     let sourceRegistry: SourceRegistry
@@ -471,6 +474,11 @@ final class AppModel {
     func start() {
         guard !started else { return }
         started = true
+        queue.smartDJRatings = { [weak likeState = self.likeState] in likeState?.overrides ?? [:] }
+        queue.onSmartDJAnnouncement = { [weak self] message in self?.speakSmartDJ(message) }
+        trackers.append(ChangeTracker.track({ [player] in player.playWhenReady }, initial: false) { [weak self] playing in
+            if !playing { self?.speakSmartDJ(nil) }
+        })
         Self.atmosSetting.value = settings.dolbyAtmos
         trackers.append(ChangeTracker.track({ [settings] in settings.dolbyAtmos }) { on in Self.atmosSetting.value = on })
         if let audioCache { _ = audioCache.followLimit(of: settings) }
@@ -582,6 +590,68 @@ final class AppModel {
         }
     }
 
+    // MARK: - Smart DJ
+
+    func toggleSmartDJ() {
+        if smartDJPreparing {
+            smartDJPreparation?.cancel()
+            smartDJPreparation = nil
+            smartDJPreparing = false
+            return
+        }
+        if queue.smartDJEnabled {
+            queue.setSmartDJEnabled(false)
+            return
+        }
+        guard queue.smartDJAvailable else { return }
+        smartDJPreparing = true
+        let stats = replayStats
+        // Replay merges its cached/on-disk charts away from the UI. Only one snapshot per enable.
+        smartDJPreparation = Task { [weak self] in
+            let history = await Task.detached(priority: .utility) {
+                let month = stats.summary(for: .thisMonth).songs
+                let ranked = month.isEmpty ? stats.summary(for: .allTime).songs : month
+                return Array(ranked.prefix(30).map(\.song))
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.smartDJPreparing = false
+            self.smartDJPreparation = nil
+            self.queue.setSmartDJEnabled(true, history: history)
+        }
+    }
+
+    /// A text request is a catalogue lookup, not a cloud AI call: the first matching track seeds
+    /// the DJ's next mix. The current song and manually queued songs are kept.
+    func requestSmartDJMix(_ query: String) async -> Bool {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, queue.smartDJEnabled, queue.smartDJAvailable else { return false }
+        let revision = queue.smartDJRevision
+        let songs = (try? await repository.search(query: text, filter: .songs).compactMap(\.song)) ?? []
+        guard !Task.isCancelled, queue.smartDJEnabled, queue.smartDJAvailable,
+              queue.smartDJRevision == revision, let seed = songs.first else { return false }
+        queue.setSmartDJRequest(seed)
+        return true
+    }
+
+    /// Use iOS's own separate speech session; never change playback's category, sample rate, DSP,
+    /// volume or route. Short announcements only; don't wake the app for speech in the background.
+    private func speakSmartDJ(_ message: String?) {
+        guard let message else {
+            smartDJSpeech?.stopSpeaking(at: .immediate)
+            return
+        }
+        guard launch.integratesWithSystem, !launch.isUITest, isInForeground,
+              player.playWhenReady, queue.smartDJEnabled, queue.smartDJVoiceEnabled else { return }
+        let speech = smartDJSpeech ?? AVSpeechSynthesizer()
+        smartDJSpeech = speech
+        speech.usesApplicationAudioSession = false
+        if speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
+        let utterance = AVSpeechUtterance(string: message)
+        utterance.voice = AVSpeechSynthesisVoice(language: "en-IN") ?? AVSpeechSynthesisVoice(language: "en-US")
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        speech.speak(utterance)
+    }
+
     /// The app went to the background: write the restart snapshot now.
     func didEnterBackground() {
         player.flushPersistence()
@@ -609,6 +679,7 @@ final class AppModel {
             TrackLog.i("Activation", "bundle=\(Bundle.main.bundleIdentifier ?? "?") top=\(top) np=\(nowPlayingSet) route=\(outputs)")
         }
         if phase == .background {
+            speakSmartDJ(nil)
             // Held open until the list is on disk: the process may be suspended a moment from now.
             if offlineBackup.needsFlush {
                 let token = UIApplication.shared.beginBackgroundTask(withName: "offline-backup")

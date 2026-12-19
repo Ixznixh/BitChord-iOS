@@ -324,7 +324,9 @@ struct PlayerActions: View {
                 onCycleRepeat: { player.cycleRepeatMode() },
                 onToggleAutoplay: { player.toggleAutoplay() },
                 onOpenOutput: { model.sheet = .output },
-                onParty: openListenTogether
+                onParty: openListenTogether,
+                showSmartDJ: player.queue.smartDJAvailable,
+                reduceDynamicBlur: app.settings.reduceDynamicBlur
             )
             PlayerOutputCaption(
                 outputName: PlayerOutputLabel.activeName(
