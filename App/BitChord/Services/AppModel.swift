@@ -68,6 +68,11 @@ final class AppModel {
     let searchHistory: SearchHistory
     let router: AppRouter
     let player: PlayerController
+    private(set) var smartDJPreparing = false
+    @ObservationIgnored private var smartDJPreparation: Task<Void, Never>?
+    @ObservationIgnored private lazy var smartDJVoice = SmartDJVoiceSpeaker { [weak engine] gain in
+        engine?.setCommentaryDucking(gain)
+    }
     @ObservationIgnored private(set) lazy var phoneConnect = PhoneConnectService(player: player)
     let accounts: YouTubeAccountManager
     let sourceRegistry: SourceRegistry
@@ -471,6 +476,11 @@ final class AppModel {
     func start() {
         guard !started else { return }
         started = true
+        queue.smartDJRatings = { [weak likeState = self.likeState] in likeState?.overrides ?? [:] }
+        queue.onSmartDJAnnouncement = { [weak self] message in self?.handleSmartDJAnnouncement(message) }
+        trackers.append(ChangeTracker.track({ [player] in player.playWhenReady }, initial: false) { [weak self] playing in
+            if !playing { self?.smartDJVoice.stop() }
+        })
         Self.atmosSetting.value = settings.dolbyAtmos
         trackers.append(ChangeTracker.track({ [settings] in settings.dolbyAtmos }) { on in Self.atmosSetting.value = on })
         if let audioCache { _ = audioCache.followLimit(of: settings) }
@@ -585,6 +595,53 @@ final class AppModel {
     /// The app went to the background: write the restart snapshot now.
     func didEnterBackground() {
         player.flushPersistence()
+    }
+
+    // MARK: - Smart DJ (on-device, isolated from playback)
+
+    func toggleSmartDJ() {
+        if smartDJPreparing {
+            smartDJPreparation?.cancel()
+            smartDJPreparation = nil
+            smartDJPreparing = false
+            return
+        }
+        if queue.smartDJEnabled {
+            queue.setSmartDJEnabled(false)
+            smartDJVoice.stop()
+            return
+        }
+        guard queue.smartDJAvailable else { return }
+        smartDJPreparing = true
+        let stats = replayStats
+        let likedOverrides = likeState.overrides
+        smartDJPreparation = Task { [weak self] in
+            let history = await Task.detached(priority: .utility) {
+                let month = stats.summary(for: .thisMonth).songs.map(\.song)
+                let allTime = stats.summary(for: .allTime).songs.map(\.song)
+                let combined = month.isEmpty ? allTime : (month + allTime)
+                var seen = Set<String>()
+                let deduped = combined.filter { seen.insert($0.videoId).inserted }
+                let liked = deduped.filter { likedOverrides[$0.videoId] == .like }
+                let others = deduped.filter { likedOverrides[$0.videoId] != .like }
+                return Array((liked + others).prefix(30))
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.smartDJPreparing = false
+            self.smartDJPreparation = nil
+            self.queue.setSmartDJEnabled(true, history: history)
+        }
+    }
+
+    private func handleSmartDJAnnouncement(_ message: String?) {
+        guard let message else {
+            smartDJVoice.stop()
+            return
+        }
+        guard launch.integratesWithSystem, !launch.isUITest,
+              player.playWhenReady, queue.smartDJEnabled, queue.smartDJVoiceEnabled else { return }
+        let hint = queue.state.currentSong.map { SmartDJLanguageHint.detect(in: $0.title + " " + $0.artist) }
+        smartDJVoice.speak(message, languageHint: hint)
     }
 
     func scenePhaseChanged(_ phase: ScenePhase) {

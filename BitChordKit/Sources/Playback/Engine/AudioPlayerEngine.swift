@@ -518,6 +518,15 @@ public final class AudioPlayerEngine {
         remoteCommands?.updateFeedback(isLiked: status == .like, isDisliked: status == .dislike)
     }
 
+    /// Temporary gain multiplier applied only for Smart DJ voice commentary. When Smart DJ is off
+    /// or idle, this stays at `1.0` so `AVPlayer.volume`, crossfade and AutoMix behave identically
+    /// to Build 23.
+    public func setCommentaryDucking(_ gain: Float) {
+        let clamped = max(0.05, min(1, gain))
+        active.duckGain = clamped
+        standby.duckGain = clamped
+    }
+
     // MARK: - Sleep timer
 
     public func startSleepTimer(_ request: SleepTimerRequest) {
