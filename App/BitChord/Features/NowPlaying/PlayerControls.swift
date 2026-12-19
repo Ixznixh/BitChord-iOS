@@ -1,6 +1,7 @@
 import BitChordCore
 import MediaPlayer
 import PlaybackPolicy
+import PlaybackQueue
 import SwiftUI
 
 // Ports ui/player/PlayerThinSlider.kt (Apple Music's hairline scrubber) and PlayerControls.kt: the
@@ -531,6 +532,7 @@ struct PlayerActionRow: View {
     var onToggleAutoplay: () -> Void
     var onOpenOutput: () -> Void
     var onParty: () -> Void
+    var showSmartDJ = false
 
     @State private var shuffleTaps = PlayerTapThrottle(window: PlayerTapThrottle.shuffle)
     @State private var autoplayTaps = PlayerTapThrottle(window: PlayerTapThrottle.autoplay)
@@ -595,18 +597,108 @@ struct PlayerActionRow: View {
 
     private var outputPill: some View {
         Pill {
-            PillSegment(symbol: "headphones", highlighted: false, width: 64, label: L10n.audioOutput) {
+            PillSegment(symbol: "headphones", highlighted: false, width: showSmartDJ ? 56 : 64, label: L10n.audioOutput) {
                 Haptics.shared.play(.tap)
                 onOpenOutput()
             }
             .accessibilityIdentifier("nowPlaying.output")
             PillDivider()
-            PillSegment(symbol: "person.fill", highlighted: party.inParty, width: 64,
+            PillSegment(symbol: "person.fill", highlighted: party.inParty, width: showSmartDJ ? 56 : 64,
                         trailing: party.inParty ? "\(party.members)" : nil,
                         label: party.inParty ? L10n.listenTogetherOpenCount(party.members) : L10n.listenTogetherOpen) {
                 Haptics.shared.play(.tap)
                 onParty()
             }
+            if showSmartDJ {
+                PillDivider()
+                SmartDJMenu()
+            }
+        }
+    }
+}
+
+/// An original compact player control; the menu contains only user-facing DJ actions.
+private struct SmartDJMenu: View {
+    @Environment(AppModel.self) private var app
+    @State private var requesting = false
+    @State private var query = ""
+    @State private var requestFailed = false
+    @State private var searching = false
+
+    var body: some View {
+        let queue = app.queue
+        Menu {
+            Button {
+                Haptics.shared.play(queue.smartDJEnabled ? .toggleOff : .toggleOn)
+                app.toggleSmartDJ()
+            } label: {
+                Label(app.smartDJPreparing ? "Cancel" : (queue.smartDJEnabled ? "Turn Smart DJ off" : "Enable Smart DJ"),
+                      systemImage: queue.smartDJEnabled ? "stop.circle" : "sparkles")
+            }
+            if queue.smartDJEnabled {
+                Section("Mix") {
+                    ForEach(SmartDJVibe.allCases, id: \.self) { vibe in
+                        Button {
+                            queue.setSmartDJVibe(vibe)
+                        } label: {
+                            Label(vibe.rawValue, systemImage: queue.smartDJVibe == vibe ? "checkmark.circle.fill" : "circle")
+                        }
+                    }
+                    Button { queue.switchSmartDJVibe() } label: {
+                        Label("Switch vibe", systemImage: "arrow.clockwise")
+                    }
+                    Button {
+                        query = ""
+                        requesting = true
+                    } label: {
+                        Label("Request a song or artist", systemImage: "magnifyingglass")
+                    }
+                    .disabled(searching)
+                }
+                Button {
+                    queue.setSmartDJVoiceEnabled(!queue.smartDJVoiceEnabled)
+                } label: {
+                    Label(queue.smartDJVoiceEnabled ? "Voice commentary: On" : "Voice commentary: Off",
+                          systemImage: queue.smartDJVoiceEnabled ? "speaker.wave.2" : "speaker.slash")
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                if app.smartDJPreparing || searching {
+                    ProgressView().tint(.white).controlSize(.mini)
+                } else {
+                    Image(systemName: "sparkles").font(.system(size: 12, weight: .semibold))
+                }
+                Text("DJ").font(.system(size: 12, weight: .bold))
+            }
+            .foregroundStyle(queue.smartDJEnabled ? Color.accentColor : Color.white.opacity(0.8))
+            .frame(width: 48, height: 44)
+            .background(Color.white.opacity(queue.smartDJEnabled ? 0.16 : 0))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("nowPlaying.smartDJ")
+        .accessibilityLabel("Smart DJ")
+        .accessibilityValue(app.smartDJPreparing ? "Preparing" : (queue.smartDJEnabled ? queue.smartDJVibe.rawValue : "Off"))
+        .alert("Request a mix", isPresented: $requesting) {
+            TextField("Song or artist", text: $query)
+            Button("Cancel", role: .cancel) {}
+            Button("Request") {
+                let request = query
+                searching = true
+                Task {
+                    let success = await app.requestSmartDJMix(request)
+                    searching = false
+                    if !success, app.queue.smartDJEnabled { requestFailed = true }
+                }
+            }
+        } message: {
+            Text("DJ will use a matching song to choose your next mix.")
+        }
+        .alert("Couldn't change the mix", isPresented: $requestFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Try another song or artist. Your current queue is unchanged.")
         }
     }
 }
