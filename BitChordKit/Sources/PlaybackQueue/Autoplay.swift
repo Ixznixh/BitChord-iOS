@@ -48,16 +48,15 @@ public struct AutoplayLoader: Sendable {
     ///
     /// An empty result (no YouTube seed, or nothing new in the mix) is not an error; a failed radio
     /// request throws.
-    public func loadTracks(existing: [Song], seedSong: Song, limit: Int = maxQueuedAutoplay, smartDJ: SmartDJSelection? = nil) async throws -> [Song] {
+    public func loadTracks(existing: [Song], seedSong: Song, limit: Int = maxQueuedAutoplay) async throws -> [Song] {
         guard let seed = await source.youtubeSeed(for: seedSong) else { return [] }
         let related = try await source.radio(seedVideoId: seed)
-        let candidates = smartDJ?.rank(related) ?? related
-        return QueueBuilder.extend(existing: existing, candidates: candidates, limit: limit).map { song in
+        return QueueBuilder.extend(existing: existing, candidates: related, limit: limit).map { song in
             var tagged = song
-            tagged.radioName = smartDJ == nil ? seedSong.radioName : nil
-            tagged.playbackSource = smartDJ == nil ? seedSong.playbackSource : "Smart DJ"
-            tagged.playbackSourceType = smartDJ == nil ? seedSong.playbackSourceType : nil
-            tagged.playbackSourceId = smartDJ == nil ? seedSong.playbackSourceId : nil
+            tagged.radioName = seedSong.radioName
+            tagged.playbackSource = seedSong.playbackSource
+            tagged.playbackSourceType = seedSong.playbackSourceType
+            tagged.playbackSourceId = seedSong.playbackSourceId
             return tagged.asQueueEntry(.autoplay)
         }
     }
@@ -173,87 +172,5 @@ public enum AutoplayPolicy {
         loadInProgress: Bool
     ) -> Bool {
         enabled && !repeatAll && !loadInProgress && currentIndex >= 0 && currentIndex == itemCount - 1
-    }
-}
-
-// MARK: - Smart DJ
-
-/// Original, local preference modes. Radio supplies the catalogue; the DJ selects and orders
-/// it using Replay and explicit feedback rather than adding another streaming engine.
-public enum SmartDJVibe: String, CaseIterable, Hashable, Sendable {
-    case mix = "For You"
-    case familiar = "Familiar favourites"
-    case discovery = "Discover"
-}
-
-/// Immutable selection data for one bounded radio request.
-public struct SmartDJSelection: Sendable {
-    public var vibe: SmartDJVibe
-    public var history: [Song]
-    public var ratings: [String: LikeStatus]
-    public var skipped: [Song]
-
-    public init(vibe: SmartDJVibe, history: [Song], ratings: [String: LikeStatus] = [:], skipped: [Song] = []) {
-        self.vibe = vibe
-        self.history = history
-        self.ratings = ratings
-        self.skipped = skipped
-    }
-
-    /// Rotate through distinct familiar artists rather than endlessly following the last track.
-    public func seed(current: Song, round: Int, request: Song? = nil) -> Song {
-        if let request, request.canStartStation { return request }
-        var seen = Set<String>()
-        let candidates = history.filter { song in
-            song.canStartStation && ratings[song.videoId] != .dislike &&
-            !skipped.contains(where: { QueueBuilder.isSameRecording($0, song) })
-        }
-        let preferred = candidates.filter { ratings[$0.videoId] == .like }
-        let choices = (preferred + candidates).filter { song in
-            let key = QueueBuilder.artistSet(song.artist).min() ?? song.videoId
-            return seen.insert(key).inserted
-        }
-        guard !choices.isEmpty else { return current }
-        if vibe == .mix, round % 2 == 0, current.canStartStation { return current }
-        let index = (round / (vibe == .mix ? 2 : 1)) % choices.count
-        return choices[index]
-    }
-
-    /// Stable ranking: retain the radio's relevance within each group. The balanced mix alternates
-    /// familiar and unfamiliar artists; the discovery mode starts with songs outside the taste profile.
-    public func rank(_ songs: [Song]) -> [Song] {
-        let knownArtists = Set(history.flatMap { QueueBuilder.artistSet($0.artist) })
-        let skippedArtists = Set(skipped.flatMap { QueueBuilder.artistSet($0.artist) })
-        let knownIDs = Set(history.map(\.videoId))
-        let eligible = songs.filter { song in
-            song.canStartStation && ratings[song.videoId] != .dislike &&
-            !skipped.contains(where: { QueueBuilder.isSameRecording($0, song) })
-        }
-        var familiar: [Song] = []
-        var fresh: [Song] = []
-        var lowerPriority: [Song] = []
-        for song in eligible {
-            let artists = QueueBuilder.artistSet(song.artist)
-            if ratings[song.videoId] == .like {
-                familiar.append(song)
-            } else if !artists.isDisjoint(with: skippedArtists) {
-                lowerPriority.append(song)
-            } else if knownIDs.contains(song.videoId) || !artists.isDisjoint(with: knownArtists) {
-                familiar.append(song)
-            } else {
-                fresh.append(song)
-            }
-        }
-        switch vibe {
-        case .familiar: return familiar + fresh + lowerPriority
-        case .discovery: return fresh + familiar + lowerPriority
-        case .mix:
-            var result: [Song] = []
-            for index in 0..<max(familiar.count, fresh.count) {
-                if index < familiar.count { result.append(familiar[index]) }
-                if index < fresh.count { result.append(fresh[index]) }
-            }
-            return result + lowerPriority
-        }
     }
 }

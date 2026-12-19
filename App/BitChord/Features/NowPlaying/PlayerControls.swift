@@ -1,7 +1,6 @@
 import BitChordCore
 import MediaPlayer
 import PlaybackPolicy
-import PlaybackQueue
 import SwiftUI
 
 // Ports ui/player/PlayerThinSlider.kt (Apple Music's hairline scrubber) and PlayerControls.kt: the
@@ -532,8 +531,6 @@ struct PlayerActionRow: View {
     var onToggleAutoplay: () -> Void
     var onOpenOutput: () -> Void
     var onParty: () -> Void
-    var showSmartDJ = false
-    var reduceDynamicBlur = false
 
     @State private var shuffleTaps = PlayerTapThrottle(window: PlayerTapThrottle.shuffle)
     @State private var autoplayTaps = PlayerTapThrottle(window: PlayerTapThrottle.autoplay)
@@ -565,7 +562,7 @@ struct PlayerActionRow: View {
     }
 
     private var queueModes: some View {
-        Pill(reduceBlur: reduceDynamicBlur) {
+        Pill {
             PillSegment(symbol: AppSymbol.shuffle, highlighted: shuffleEnabled, width: 52,
                         label: shuffleEnabled ? L10n.shuffleOn : L10n.shuffleOff) {
                 guard shuffleTaps.allow() else { return }
@@ -597,157 +594,19 @@ struct PlayerActionRow: View {
     }
 
     private var outputPill: some View {
-        Pill(reduceBlur: reduceDynamicBlur) {
-            PillSegment(symbol: "headphones", highlighted: false, width: showSmartDJ ? 56 : 64, label: L10n.audioOutput) {
+        Pill {
+            PillSegment(symbol: "headphones", highlighted: false, width: 64, label: L10n.audioOutput) {
                 Haptics.shared.play(.tap)
                 onOpenOutput()
             }
             .accessibilityIdentifier("nowPlaying.output")
             PillDivider()
-            if showSmartDJ {
-                SmartDJMenu()
-                PillDivider()
-            }
-            PillSegment(symbol: "person.fill", highlighted: party.inParty, width: showSmartDJ ? 56 : 64,
+            PillSegment(symbol: "person.fill", highlighted: party.inParty, width: 64,
                         trailing: party.inParty ? "\(party.members)" : nil,
                         label: party.inParty ? L10n.listenTogetherOpenCount(party.members) : L10n.listenTogetherOpen) {
                 Haptics.shared.play(.tap)
                 onParty()
             }
-        }
-    }
-}
-
-/// An original compact player control; the menu contains only user-facing DJ actions.
-private struct SmartDJMenu: View {
-    @Environment(AppModel.self) private var app
-    @State private var requesting = false
-    @State private var query = ""
-    @State private var requestFailed = false
-    @State private var searching = false
-
-    var body: some View {
-        let queue = app.queue
-        Menu {
-            Button {
-                Haptics.shared.play(queue.smartDJEnabled ? .toggleOff : .toggleOn)
-                app.toggleSmartDJ()
-            } label: {
-                Label(app.smartDJPreparing ? "Cancel" : (queue.smartDJEnabled ? "Turn Smart DJ off" : "Enable Smart DJ"),
-                      systemImage: queue.smartDJEnabled ? "stop.circle" : "sparkles")
-            }
-            if queue.smartDJEnabled {
-                Section("Mix") {
-                    ForEach(SmartDJVibe.allCases, id: \.self) { vibe in
-                        Button {
-                            queue.setSmartDJVibe(vibe)
-                        } label: {
-                            Label(vibe.rawValue, systemImage: queue.smartDJVibe == vibe ? "checkmark.circle.fill" : "circle")
-                        }
-                    }
-                    Button { queue.switchSmartDJVibe() } label: {
-                        Label("Switch vibe", systemImage: "arrow.clockwise")
-                    }
-                    Button {
-                        query = ""
-                        requesting = true
-                    } label: {
-                        Label("Request a song or artist", systemImage: "magnifyingglass")
-                    }
-                    .disabled(searching)
-                }
-                Button {
-                    queue.setSmartDJVoiceEnabled(!queue.smartDJVoiceEnabled)
-                } label: {
-                    Label(queue.smartDJVoiceEnabled ? "Voice commentary: On" : "Voice commentary: Off",
-                          systemImage: queue.smartDJVoiceEnabled ? "speaker.wave.2" : "speaker.slash")
-                }
-            }
-        } label: {
-            SmartDJGlassIcon(
-                enabled: queue.smartDJEnabled,
-                busy: app.smartDJPreparing || searching,
-                reduceBlur: app.settings.reduceDynamicBlur
-            )
-            .frame(width: 48, height: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("nowPlaying.smartDJ")
-        .accessibilityLabel("Smart DJ")
-        .accessibilityValue(app.smartDJPreparing ? "Preparing" : (queue.smartDJEnabled ? queue.smartDJVibe.rawValue : "Off"))
-        .alert("Request a mix", isPresented: $requesting) {
-            TextField("Song or artist", text: $query)
-            Button("Cancel", role: .cancel) {}
-            Button("Request") {
-                let request = query
-                searching = true
-                Task {
-                    let success = await app.requestSmartDJMix(request)
-                    searching = false
-                    if !success, app.queue.smartDJEnabled { requestFailed = true }
-                }
-            }
-        } message: {
-            Text("DJ will use a matching song to choose your next mix.")
-        }
-        .alert("Couldn't change the mix", isPresented: $requestFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Try another song or artist. Your current queue is unchanged.")
-        }
-    }
-}
-
-/// The compact, original Smart DJ mark. Real system glass on iOS 26, with a simpler
-/// material fallback on older iOS and a solid fill when the listener reduces blur.
-private struct SmartDJGlassIcon: View {
-    let enabled: Bool
-    let busy: Bool
-    let reduceBlur: Bool
-
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    private var blue: Color {
-        enabled ? Color(red: 0.04, green: 0.42, blue: 0.72) : Color(red: 0.10, green: 0.26, blue: 0.42)
-    }
-
-    private var mint: Color {
-        Color(red: 0.52, green: 0.94, blue: 0.76)
-    }
-
-    var body: some View {
-        glassMark
-            .accessibilityHidden(true)
-    }
-
-    private var mark: some View {
-        ZStack {
-            if busy {
-                ProgressView().tint(mint).controlSize(.small)
-            } else {
-                Circle()
-                    .strokeBorder(mint.opacity(enabled ? 0.88 : 0.60), lineWidth: 1.4)
-                    .frame(width: 25, height: 25)
-                Image(systemName: "waveform")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(mint.opacity(enabled ? 1 : 0.78))
-            }
-        }
-        .frame(width: 36, height: 36)
-    }
-
-    @ViewBuilder
-    private var glassMark: some View {
-        if reduceBlur || reduceTransparency {
-            mark.background(blue, in: Circle())
-        } else if #available(iOS 26.0, *) {
-            mark.glassEffect(.regular.tint(blue.opacity(enabled ? 0.78 : 0.54)).interactive(), in: Circle())
-        } else {
-            mark
-                .background(.ultraThinMaterial, in: Circle())
-                .background(blue.opacity(0.90), in: Circle())
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75))
         }
     }
 }
@@ -787,30 +646,13 @@ private struct BottomGlyph: View {
 /// Several controls joined into one capsule by hairlines: the shape the player uses for a set of
 /// choices that answer the same question.
 private struct Pill<Content: View>: View {
-    var reduceBlur = false
     @ViewBuilder var content: Content
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    private var segments: some View {
+    var body: some View {
         HStack(spacing: 0) { content }
             .frame(height: 44)
+            .background(Capsule().fill(Color.white.opacity(0.12)))
             .clipShape(Capsule())
-    }
-
-    @ViewBuilder
-    var body: some View {
-        if reduceBlur || reduceTransparency {
-            // Respect the user's power/visibility preference, rather than rendering a live blur.
-            segments.background(Capsule().fill(Color.white.opacity(0.12)))
-        } else if #available(iOS 26.0, *) {
-            // One continuous glass surface behind the separate buttons. Keep the border and
-            // highlights outside the clipped content so the capsule retains its glass edge.
-            segments.glassEffect(.regular, in: Capsule())
-        } else {
-            segments
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75))
-        }
     }
 }
 

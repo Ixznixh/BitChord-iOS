@@ -64,14 +64,9 @@ final class AppUpdateNotice {
         router.present(.update(available))
     }
 
-    /// Hand the exact published build to an installed sideloader. UIKit reports whether each URL
-    /// could be opened, so devices without SideStore/AltStore still get the release page.
-    static func download(_ update: AppUpdate, in router: AppRouter,
-                         open: @MainActor (URL) async -> Bool = { await UIApplication.shared.open($0, options: [:]) }) async {
-        router.dismissSheet()
-        for url in update.sideloaderInstallURLs {
-            if await open(url) { return }
-        }
+    /// Android's Download without an APK to fetch: the page opens outside the app and the sheet closes.
+    static func download(in router: AppRouter) {
         router.openExternalURL(AppUpdate.downloadURL)
+        router.dismissSheet()
     }
 }

@@ -92,52 +92,14 @@ final class AppUpdateNoticeTests: XCTestCase {
         XCTAssertTrue(notice.isWaitingToShow)
     }
 
-    func testDownloadPrefersSideStoreAndLeavesTheReleaseOnOffer() async throws {
+    func testDownloadOpensThePageAndLeavesTheReleaseOnOffer() async {
         let (notice, _) = await launch()
-        let update = try XCTUnwrap(notice.available)
         let router = AppRouter()
-        var attempted: [URL] = []
-        var fallback: [URL] = []
-        router.openExternalURL = { fallback.append($0) }
+        var opened: [URL] = []
+        router.openExternalURL = { opened.append($0) }
         notice.present(in: router)
-        await AppUpdateNotice.download(update, in: router) { url in
-            attempted.append(url)
-            return true
-        }
-        XCTAssertEqual(attempted, Array(update.sideloaderInstallURLs.prefix(1)))
-        XCTAssertEqual(attempted.first?.scheme, "sidestore")
-        XCTAssertTrue(fallback.isEmpty)
-        XCTAssertNil(router.sheet)
-        XCTAssertNotNil(notice.available)
-    }
-
-    func testDownloadTriesAltStoreClassicWhenSideStoreCannotOpen() async throws {
-        let (notice, _) = await launch()
-        let update = try XCTUnwrap(notice.available)
-        let router = AppRouter()
-        var schemes: [String] = []
-        router.openExternalURL = { _ in XCTFail("AltStore opened, no browser needed") }
-        await AppUpdateNotice.download(update, in: router) { url in
-            schemes.append(url.scheme ?? "")
-            return url.scheme == "altstore-classic"
-        }
-        XCTAssertEqual(schemes, ["sidestore", "altstore-classic"])
-    }
-
-    func testDownloadUsesWebFallbackWhenNoSideloaderOpens() async throws {
-        let (notice, _) = await launch()
-        let update = try XCTUnwrap(notice.available)
-        let router = AppRouter()
-        var attempted: [URL] = []
-        var fallback: [URL] = []
-        router.openExternalURL = { fallback.append($0) }
-        notice.present(in: router)
-        await AppUpdateNotice.download(update, in: router) { url in
-            attempted.append(url)
-            return false
-        }
-        XCTAssertEqual(attempted, update.sideloaderInstallURLs)
-        XCTAssertEqual(fallback, [AppUpdate.downloadURL])
+        AppUpdateNotice.download(in: router)
+        XCTAssertEqual(opened, [AppUpdate.downloadURL])
         XCTAssertNil(router.sheet)
         XCTAssertNotNil(notice.available)
     }
