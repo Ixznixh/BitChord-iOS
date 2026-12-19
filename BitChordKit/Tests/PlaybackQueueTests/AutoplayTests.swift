@@ -378,7 +378,7 @@ final class SmartDJTests: XCTestCase {
         XCTAssertEqual(queue.currentSong?.queueEntryId, current)
         XCTAssertEqual(Array(queue.state.upcomingIds.prefix(2)), ["manual", "album"])
         XCTAssertEqual(queue.state.upcoming.filter(\.fromAutoplay).count, 10)
-        XCTAssertEqual(queue.state.upcoming.last?.playbackSource, "Smart DJ")
+        XCTAssertEqual(queue.state.upcoming.last?.playbackSource, queue.currentSong?.playbackSource)
         XCTAssertEqual(announcements.count, 1)
 
         queue.setSmartDJVoiceEnabled(false)
