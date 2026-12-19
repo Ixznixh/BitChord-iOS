@@ -628,41 +628,9 @@ private struct SmartDJMenu: View {
 
     var body: some View {
         let queue = app.queue
-        Menu {
-            Button {
-                Haptics.shared.play(queue.smartDJEnabled ? .toggleOff : .toggleOn)
-                app.toggleSmartDJ()
-            } label: {
-                Label(app.smartDJPreparing ? "Cancel" : (queue.smartDJEnabled ? "Turn Smart DJ off" : "Enable Smart DJ"),
-                      systemImage: queue.smartDJEnabled ? "stop.circle" : "sparkles")
-            }
-            if queue.smartDJEnabled {
-                Section("Mix") {
-                    ForEach(SmartDJVibe.allCases, id: \.self) { vibe in
-                        Button {
-                            queue.setSmartDJVibe(vibe)
-                        } label: {
-                            Label(vibe.rawValue, systemImage: queue.smartDJVibe == vibe ? "checkmark.circle.fill" : "circle")
-                        }
-                    }
-                    Button { queue.switchSmartDJVibe() } label: {
-                        Label("Switch vibe", systemImage: "arrow.clockwise")
-                    }
-                    Button {
-                        query = ""
-                        requesting = true
-                    } label: {
-                        Label("Request a song or artist", systemImage: "magnifyingglass")
-                    }
-                    .disabled(searching)
-                }
-                Button {
-                    queue.setSmartDJVoiceEnabled(!queue.smartDJVoiceEnabled)
-                } label: {
-                    Label(queue.smartDJVoiceEnabled ? "Voice commentary: On" : "Voice commentary: Off",
-                          systemImage: queue.smartDJVoiceEnabled ? "speaker.wave.2" : "speaker.slash")
-                }
-            }
+        Button {
+            Haptics.shared.play(queue.smartDJEnabled || app.smartDJPreparing ? .toggleOff : .toggleOn)
+            app.toggleSmartDJ()
         } label: {
             SmartDJGlassIcon(
                 enabled: queue.smartDJEnabled,
