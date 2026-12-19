@@ -1131,6 +1131,7 @@ public final class PlaybackQueueController {
             } else {
                 seed = selection?.seed(current: current, round: smartDJRound) ?? current
             }
+            if selection != nil, seed.isDeviceFile { return }
             let excluded = selection == nil ? existing : existing + smartDJSeen + smartDJSkipped
 
             var resolved: [Song] = []

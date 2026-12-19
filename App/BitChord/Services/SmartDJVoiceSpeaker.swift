@@ -128,12 +128,14 @@ final class SmartDJVoiceSpeaker {
 
     /// Cancels any active/pending commentary immediately and restores music volume to `1.0`.
     func stop() {
+        isSpeaking = false
         rampTask?.cancel()
         rampTask = nil
         if let backend, backend.isSpeaking {
             backend.stopImmediately()
         }
-        isSpeaking = false
+        rampTask?.cancel()
+        rampTask = nil
         setDuckGainImmediately(1.0)
     }
 
@@ -153,6 +155,7 @@ final class SmartDJVoiceSpeaker {
             isSpeaking = true
             rampDucking(to: Self.defaultDuckLevel, durationMs: 180)
         case .finished, .cancelled:
+            guard isSpeaking else { return }
             isSpeaking = false
             rampDucking(to: 1.0, durationMs: 280)
         }
@@ -167,7 +170,7 @@ final class SmartDJVoiceSpeaker {
         ) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             guard let raw, let type = AVAudioSession.InterruptionType(rawValue: raw), type == .began else { return }
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.stop()
             }
         }

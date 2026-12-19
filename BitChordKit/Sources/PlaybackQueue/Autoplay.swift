@@ -49,6 +49,9 @@ public struct AutoplayLoader: Sendable {
     /// An empty result (no YouTube seed, or nothing new in the mix) is not an error; a failed radio
     /// request throws.
     public func loadTracks(existing: [Song], seedSong: Song, limit: Int = maxQueuedAutoplay, smartDJ: SmartDJSelection? = nil) async throws -> [Song] {
+        // Never send a local/offline device file as a Smart DJ radio seed, even if a custom
+        // AutoplayRadioSource overrides `youtubeSeed(for:)` without filtering local URIs.
+        if smartDJ != nil, seedSong.isDeviceFile { return [] }
         guard let seed = await source.youtubeSeed(for: seedSong) else { return [] }
         let related = try await source.radio(seedVideoId: seed)
         let candidates = smartDJ?.rank(related) ?? related
