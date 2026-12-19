@@ -79,7 +79,7 @@ private final class SystemSpeechBackend: NSObject, SmartDJSpeechBackend, AVSpeec
 final class SmartDJVoiceSpeaker {
     static let defaultDuckLevel: Float = 0.28
 
-    private let makeBackend: () -> any SmartDJSpeechBackend
+    private let makeBackend: (@MainActor () -> any SmartDJSpeechBackend)?
     private let applyDucking: (Float) -> Void
     private let observeInterruptions: Bool
     private var backend: (any SmartDJSpeechBackend)?
@@ -90,7 +90,7 @@ final class SmartDJVoiceSpeaker {
     private(set) var lastLanguage: String?
 
     init(
-        makeBackend: @escaping () -> any SmartDJSpeechBackend = { SystemSpeechBackend() },
+        makeBackend: (@MainActor () -> any SmartDJSpeechBackend)? = nil,
         applyDucking: @escaping (Float) -> Void,
         observeInterruptions: Bool = true
     ) {
@@ -139,7 +139,7 @@ final class SmartDJVoiceSpeaker {
 
     private func ensureBackend() -> any SmartDJSpeechBackend {
         if let backend { return backend }
-        let created = makeBackend()
+        let created = makeBackend?() ?? SystemSpeechBackend()
         created.onEvent = { [weak self] event in
             self?.handle(event)
         }
