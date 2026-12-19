@@ -43,3 +43,7 @@ A new BitChord by bubu update is available.
 ```
 
 The publisher runs an offline regression test for synchronized feeds, newer build selection, idempotent re-publication and rollback prevention before publishing the verified IPA. The fixture uses mock permissions and never uploads a test build.
+
+## Manual asset upload fallback
+
+If GitHub Actions is denied release creation even with `contents: write`, the owner can create the GitHub prerelease in the web UI and upload the exact IPA extracted from the successful CI artifact. Use the version/build tag, target a branch fixed to the CI head SHA, and select prerelease for a testing candidate. Do not upload a rebuilt or re-signed IPA. A fresh publication request (same run ID, same channel and notes) verifies the tag's commit and downloads and compares the manually uploaded asset before updating the manifests. The verified manifest artifact is retained in case the runner cannot push the source update.

@@ -83,7 +83,10 @@ jobs:
             RELEASE_FLAGS=(--prerelease)
           fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish > "$RUNNER_TEMP/existing.json" 2>/dev/null; then
-            jq -e --arg sha "$RELEASE_SHA" '.isDraft == false and .targetCommitish == $sha' "$RUNNER_TEMP/existing.json" >/dev/null
+            jq -e '.isDraft == false' "$RUNNER_TEMP/existing.json" >/dev/null
+            # GitHub's release targetCommitish can be a branch name. Verify the immutable tag.
+            git fetch --no-tags origin "refs/tags/$TAG:refs/tags/$TAG"
+            [ "$(git rev-parse "$TAG^{commit}")" = "$RELEASE_SHA" ]
             if [ "$PUBLICATION_CHANNEL" = candidate ]; then
               # A test request must never relabel an approved release as a candidate.
               jq -e '.isPrerelease == true' "$RUNNER_TEMP/existing.json" >/dev/null
@@ -100,6 +103,17 @@ jobs:
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false \
               --title "$TITLE" --notes-file "$RUNNER_TEMP/release-notes.md"
           fi
+
+      - name: Preserve verified publication manifests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Verified-publication-manifests
+          path: |
+            ${{ runner.temp }}/prepared/source.json
+            ${{ runner.temp }}/prepared/channel.json
+            ${{ runner.temp }}/release.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Update the sideloader and in-app sources together
         run: |
