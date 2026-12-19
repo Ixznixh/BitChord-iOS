@@ -35,6 +35,50 @@ final class LyricsProviderPickerTests: XCTestCase {
         XCTAssertEqual(session.providerStates[.genius], .notFetched)
     }
 
+    func testAutomaticShowsFastTimedLyricsWhilePreferredProviderIsStillPending() async {
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        defer { release.finish() }
+        let preferred = FakeLyricsProvider { _ in
+            for await _ in gate { break }
+            return LyricsProviderAnswer(lines: wordSynced("preferred word timing"))
+        }
+        let fast = FakeLyricsProvider(lines: lineSynced("fast line timing"))
+        let session = session([.lrcLib: preferred, .kuGou: fast])
+        session.load(track, preferences: LyricsPreferences(enabledSources: [.lrcLib, .kuGou],
+                                                           sourceOrder: [.lrcLib, .kuGou], prioritizeSyllableSync: true))
+        await settle(session) { session.source == .kuGou && session.providerStates[.lrcLib] == .fetching }
+        XCTAssertEqual(session.lines?.map(\.text), ["fast line timing"])
+        XCTAssertEqual(session.providerStates[.lrcLib], .fetching)
+        XCTAssertFalse(session.isChecked, "the automatic race is still running")
+        XCTAssertNil(session.chosenSource, "automatic previews are not manual picks")
+
+        release.finish()
+        await settle(session) { session.isChecked }
+        XCTAssertEqual(session.source, .lrcLib)
+        XCTAssertEqual(session.lines?.map(\.text), ["preferred word timing"])
+        XCTAssertNil(session.chosenSource)
+    }
+
+    func testReturningToAutomaticImmediatelyRestoresThePreviousWinner() async {
+        let automatic = FakeLyricsProvider(lines: lineSynced("automatic"))
+        let manual = FakeLyricsProvider(lines: lineSynced("manual"))
+        let session = session([.lrcLib: automatic, .kuGou: manual])
+        let settings = LyricsPreferences(enabledSources: [.lrcLib, .kuGou], sourceOrder: [.lrcLib, .kuGou])
+        session.load(track, preferences: settings)
+        await settle(session) { session.isChecked }
+        session.selectProvider(.kuGou)
+        await settle(session) { session.chosenSource == .kuGou }
+        XCTAssertEqual(session.source, .kuGou)
+
+        session.forgetChoice()
+        XCTAssertEqual(session.source, .lrcLib, "no blank panel while the automatic winner refreshes")
+        XCTAssertEqual(session.lines?.map(\.text), ["automatic"])
+        XCTAssertNil(session.chosenSource)
+        await settle(session) { session.isChecked }
+        XCTAssertEqual(session.source, .lrcLib)
+        XCTAssertEqual(automatic.calls, 2, "the previous answer is still revalidated")
+    }
+
     func testChoosingAFoundProviderAppliesItFromMemory() async {
         let unison = FakeLyricsProvider(lines: lineSynced("unison"))
         // LRCLIB is first in the order but answers second, so Unison's hit is held.

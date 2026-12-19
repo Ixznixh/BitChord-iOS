@@ -12,7 +12,8 @@ import Observation
 @MainActor
 @Observable
 public final class LyricsSession {
-    /// Synced lyrics for the current track; nil while unknown or absent.
+    /// Lyrics for the current track; nil while unknown or absent. A fast timed answer can
+    /// be displayed provisionally while the priority-ordered automatic lookup settles.
     public private(set) var lines: [LyricLine]?
     /// Which source `lines` came from, for the panel's credit. Nil for lyrics read out of
     /// the file itself — what the file records is the lyrics, not which service they came
@@ -59,6 +60,9 @@ public final class LyricsSession {
     private var manualLookups: [LyricsSource: Task<Void, Never>] = [:]
     /// Completed hits are retained for the playing track so choosing one is instant.
     private var results: [LyricsSource: LyricsResult] = [:]
+    /// The settled automatic choice for this exact load, even if the listener later selects
+    /// another provider. Returning to Automatic can display it while the providers refresh.
+    private var automaticWinner: LyricsResult?
 
     /// Two lengths this close are the same copy to the lyrics: catalogues state whole seconds.
     static let sameLengthMs = 500
@@ -103,6 +107,7 @@ public final class LyricsSession {
             if waited == key {
                 loadedFor = key
                 currentTrack = track
+                automaticWinner = nil // The previous automatic answer was matched at another length.
                 let generation = generation
                 lookup?.cancel()
                 lookup = Task { [weak self] in await self?.refresh(picked, for: track, generation: generation) }
@@ -124,6 +129,7 @@ public final class LyricsSession {
         manualLookups.values.forEach { $0.cancel() }
         manualLookups.removeAll()
         results.removeAll()
+        automaticWinner = nil
         providerStates = Self.untouched
         // Carried on, it is the same song, and its own offset keeps timing the lines left up.
         if !carriesOn {
@@ -184,8 +190,10 @@ public final class LyricsSession {
             guard let self, self.generation == generation, !Task.isCancelled else { return }
             // The file's own words beat a stranger's untimed copy; only timing, or a provider
             // the listener picked by hand, displaces them.
+            let automatic = found ?? self.automaticWinner
+            self.automaticWinner = automatic
             let selected = self.selectedSource.flatMap { self.results[$0] }
-                ?? found.flatMap { embeddedPlain == nil || $0.isTimed ? $0 : nil }
+                ?? automatic.flatMap { embeddedPlain == nil || $0.isTimed ? $0 : nil }
             self.lines = selected?.lines ?? embeddedPlain
             self.source = selected?.source
             self.isChecked = true
@@ -199,6 +207,7 @@ public final class LyricsSession {
         manualLookups.values.forEach { $0.cancel() }
         manualLookups.removeAll()
         results.removeAll()
+        automaticWinner = nil
         loadedFor = nil
         currentTrack = nil
         selectedSource = nil
@@ -257,7 +266,17 @@ public final class LyricsSession {
             }
             results[source] = result
             providerStates[source] = .found
-            if selectedSource == source { choose(result) }
+            if selectedSource == source {
+                choose(result)
+            } else if selectedSource == nil, lines == nil, result.isTimed, !result.machineTimed {
+                // A fast, human-timed answer is useful immediately. Do not mark the race
+                // complete or remember a manual choice: the repository still picks the
+                // final answer in the user's priority order, including syllable priority.
+                // Show at most one provisional answer to avoid jumping between providers
+                // as the other parallel requests report in.
+                lines = result.lines
+                self.source = result.source
+            }
         case .cancelled(let source):
             if providerStates[source] == .fetching { providerStates[source] = .notFetched }
             // A tap may have selected a provider while the priority race was still using it.
@@ -273,10 +292,20 @@ public final class LyricsSession {
     /// Forgets the provider remembered for this song and looks it up again the automatic way.
     public func forgetChoice() {
         guard let track = currentTrack, chosenSource != nil else { return }
+        let previousAutomatic = automaticWinner.flatMap { result in
+            currentPreferences.activeSources.contains(result.source) && !result.source.hidden ? result : nil
+        }
         songChoice.picked = nil
         repository.store?.saveChoice(songChoice, for: track.videoId)
         loadedFor = nil
         load(track, preferences: currentPreferences)
+        // Reuse the already matched automatic result for this track, without marking it
+        // checked. A fresh lookup is still in flight and can choose a better provider.
+        if let previousAutomatic {
+            automaticWinner = previousAutomatic
+            lines = previousAutomatic.lines
+            source = previousAutomatic.source
+        }
     }
 
     /// Asks a remembered pick's provider again, alone, the way the sheet asks it: lines it has

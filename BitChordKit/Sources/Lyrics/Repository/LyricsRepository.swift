@@ -109,6 +109,7 @@ public final class LyricsRepository: Sendable {
             prioritizeSyllableSync: preferences.prioritizeSyllableSync,
             onEvent: onEvent
         )
+        guard !Task.isCancelled else { return nil }
         if let found {
             store?.save(found, for: track.videoId)
             return found
@@ -175,6 +176,9 @@ public final class LyricsRepository: Sendable {
             }
         }
 
+        // A previous song may have been skipped while its recording was being identified.
+        // Do not launch its entire provider fan-out after cancellation.
+        guard !Task.isCancelled else { return nil }
         let bag = LyricsTaskBag()
         let started = request
         let launch: @Sendable (LyricsSource) -> Task<LyricsResult?, Never> = { [self] source in
@@ -214,6 +218,7 @@ public final class LyricsRepository: Sendable {
             // Whoever lost the race is no longer worth waiting on — but is waited for, so
             // their cancellation is reported before this returns.
             await bag.cancelAndDrain()
+            guard !Task.isCancelled else { return nil }
             // Timing a person made, then a model's, then words with no timing at all.
             return winner ?? lineSynced.flatMap { $0.isTimed ? $0 : nil } ?? machineTimed ?? lineSynced
         } onCancel: {

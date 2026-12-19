@@ -92,12 +92,16 @@ final class CurrentTrackLyrics {
         guard let song else {
             if trackId != nil {
                 trackId = nil
+                session.reset()
                 session = makeSession()
             }
             return
         }
         if song.videoId != trackId {
             trackId = song.videoId
+            // Cancel the previous track's provider requests rather than making the next
+            // song compete with old lookups for network connections.
+            session.reset()
             session = makeSession()
         }
         let durationMs = playerDuration > 0 ? Int(playerDuration * 1_000) : song.durationMillis
