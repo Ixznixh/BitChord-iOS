@@ -108,7 +108,12 @@ final class LyricTextLayout {
 
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = typeface.lineHeight
-        paragraph.maximumLineHeight = typeface.lineHeight
+        // Latin fonts fit the requested leading. Fallback fonts for Tamil and other
+        // scripts can have taller glyphs/combining marks; forcing the Latin maximum
+        // clips or overlaps them. Let TextKit reserve their natural line height.
+        if text.unicodeScalars.allSatisfy({ $0.value < 0x0300 }) {
+            paragraph.maximumLineHeight = typeface.lineHeight
+        }
         // A capped line ends on an ellipsis (Compose's TextOverflow.Ellipsis).
         paragraph.lineBreakMode = maxLines > 0 ? .byTruncatingTail : .byWordWrapping
         paragraph.alignment = side.isRight(text, rightToLeftLayout: rightToLeftLayout) ? .right : .left

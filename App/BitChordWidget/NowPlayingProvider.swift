@@ -30,10 +30,13 @@ struct NowPlayingProvider: TimelineProvider {
         let now = base.date
         var entries: [NowPlayingEntry] = [base]
         let policy: TimelineReloadPolicy
-        if let snapshot = base.snapshot, snapshot.isPlaying, snapshot.durationMs > snapshot.positionMs {
-            let remainingSec = Double(snapshot.durationMs - snapshot.positionMs) / 1_000.0
+        if let snapshot = base.snapshot, snapshot.isPlaying {
+            let remainingSec = snapshot.durationMs > snapshot.positionMs
+                ? Double(snapshot.durationMs - snapshot.positionMs) / 1_000.0 : 30
             let stepSec: TimeInterval = 10
-            let horizonSec = min(remainingSec, 180)
+            // Recheck the app's ownership sooner, rather than drawing stale playing entries
+            // for three minutes after a force quit. WidgetKit owns the actual reload timing.
+            let horizonSec = max(5, min(remainingSec, 30))
             var offset = stepSec
             while offset < horizonSec {
                 entries.append(NowPlayingEntry(
@@ -58,7 +61,8 @@ struct NowPlayingProvider: TimelineProvider {
     }
 
     private func current() -> NowPlayingEntry {
-        let snapshot = NowPlayingSnapshot.load()
+        let owner = WidgetPlaybackOwner.isActive(container: NowPlayingSnapshot.containerURL)
+        let snapshot = NowPlayingSnapshot.load()?.resolvingPlaybackOwner(owner)
         return NowPlayingEntry(
             date: .now,
             snapshot: snapshot,

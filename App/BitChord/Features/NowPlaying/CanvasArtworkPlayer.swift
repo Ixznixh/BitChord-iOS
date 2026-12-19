@@ -383,6 +383,7 @@ final class PlayerCanvasUIView: UIView {
     private var hasValidFirstFrame = false
     private var failedFirstReads = 0
     private var lastEmittedPixels: ArtworkPixels?
+    private var lastPaletteSampleAt: CFTimeInterval = 0
     private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
     func mount(_ url: URL?, fallback: URL?) {
@@ -460,6 +461,7 @@ final class PlayerCanvasUIView: UIView {
             hasValidFirstFrame = false
             failedFirstReads = 0
             lastEmittedPixels = nil
+            lastPaletteSampleAt = 0
             reportAspect()
         } else {
             stopSync()
@@ -482,10 +484,14 @@ final class PlayerCanvasUIView: UIView {
     }
 
     func setPlaying(_ playing: Bool) {
+        let changed = wantsPlay != playing
         wantsPlay = playing
-        if playing { player?.play() } else { player?.pause() }
+        // SwiftUI may update for every position tick. The newly mounted player already
+        // honors wantsPlay in start(_:); do not reissue transport commands on each update.
+        if changed {
+            if playing { player?.play() } else { player?.pause() }
+        }
         updateDisplayLink()
-        // Called on every SwiftUI update; only a real change may touch the pending read.
         guard playing != schedule.playing else { return }
         apply(schedule.playingChanged(playing))
     }
@@ -531,12 +537,15 @@ final class PlayerCanvasUIView: UIView {
         guard displayed, wantsPlay, let output = videoOutput, let item = player?.currentItem else { return }
         attachOutput(to: item)
         let hostTime = link.targetTimestamp > 0 ? link.targetTimestamp : CACurrentMediaTime()
+        // Sample the palette at most five times a second. Video playback itself is unchanged.
+        guard !hasValidFirstFrame || hostTime - lastPaletteSampleAt >= 0.2 else { return }
         let itemTime = output.itemTime(forHostTime: hostTime)
         guard itemTime.isValid else { return }
         // Skip duplicate video frames entirely while still capturing the very first frame if pending.
         if hasValidFirstFrame, !output.hasNewPixelBuffer(forItemTime: itemTime) {
             return
         }
+        lastPaletteSampleAt = hostTime
         readFrame(at: itemTime)
     }
 
@@ -634,6 +643,7 @@ final class PlayerCanvasUIView: UIView {
         hasValidFirstFrame = false
         failedFirstReads = 0
         lastEmittedPixels = nil
+        lastPaletteSampleAt = 0
         apply(schedule.displayChanged(false))
     }
 

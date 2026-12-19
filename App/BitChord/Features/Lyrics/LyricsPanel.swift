@@ -230,10 +230,12 @@ struct LyricsPanelContent: View {
 
     var body: some View {
         let picking = share?.picking ?? false
+        let discsShown = chrome.active && chrome.controlsOpen && !picking
         ZStack(alignment: .bottom) {
-            if lines.isEmpty {
+            Group {
+              if lines.isEmpty {
                 emptyState
-            } else {
+              } else {
                 LyricsList(
                     model: model,
                     subLines: subLines,
@@ -253,9 +255,14 @@ struct LyricsPanelContent: View {
                     onToggle: { refused(share?.toggle($0) ?? false) },
                     onSeek: onSeek
                 )
+              }
             }
+            // Reserve the discs' actual hit area. Lyrics may bleed sideways for their glow,
+            // but must end above these controls, including tall Tamil/Indic multi-line rows.
+            .mask { Rectangle().padding(.horizontal, -chrome.bleed) }
+            .padding(.bottom, discsShown && !lines.isEmpty ? LyricsPanelMetrics.discRow + 8 : 0)
             LyricsTranslationDiscs(translation: translation, hasLyrics: !lines.isEmpty,
-                                   shown: chrome.active && chrome.controlsOpen && !picking)
+                                   shown: discsShown)
             // The bar arrives and leaves without a transition of its own: it is an instruction over
             // the words, and one that has to be legible the instant it is on.
             if let share, share.picking {
@@ -383,10 +390,9 @@ private struct LyricsList: View {
             // following the finger for the whole 0.37 s and took up again as they landed.
             // It runs on under them, and the mask below moves the edge you see.
             .frame(height: chrome.listHeight, alignment: .top)
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { viewportHeight = $0 }
-            // minHeight 0: without it this frame takes the list's height, not the panel's, and the
-            // column overflows with the controls pushed off the screen.
+            // minHeight 0: without it this frame takes the list's height, not the panel's.
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { viewportHeight = $0 }
             // Masked before bleeding out: a mask applied after the negative padding is sized to the
             // panel's own column, which shaved the bloom and every start-aligned line's first
             // letters, and knocked the platform-drawn lines off their frames.
@@ -1003,8 +1009,8 @@ private struct LyricsSkeleton: View {
 // MARK: - Translate and romanize
 
 /// The romanize disc at the foot's leading corner and the translate disc at its trailing one,
-/// floated over the lyrics rather than laid out under them so they cost the page no line. They
-/// ride on the player's controls: away when the controls are.
+/// drawn in their reserved area at the foot of the lyrics. They ride on the player's controls:
+/// away when the controls are.
 private struct LyricsTranslationDiscs: View {
     let translation: LyricsTranslationController
     let hasLyrics: Bool

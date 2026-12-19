@@ -33,7 +33,7 @@ enum WidgetTransport {
         guard player.currentSong != nil else { return }
         switch action {
         case .togglePlayPause:
-            // Follows playWhenReady, like the glyph: a tap during a stream's resolve pauses it.
+            // Follow the player's requested transport state: a tap during a stream's resolve pauses it.
             player.togglePlayPause()
         case .next:
             // Skipping while paused leaves you paused, here as everywhere else.

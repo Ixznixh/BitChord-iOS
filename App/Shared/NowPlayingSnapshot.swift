@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// Dominant colors extracted from album artwork in the main app and cached for the widget's
 /// adaptive gradient background.
@@ -135,6 +136,51 @@ struct NowPlayingSnapshot: Codable, Hashable {
     static func recentArtworkFileURL(for fileName: String?, container: URL? = containerURL) -> URL? {
         guard let fileName, let root = container else { return nil }
         return root.appending(path: fileName)
+    }
+}
+
+/// The main app holds this nonblocking advisory lock for the lifetime of its playback
+/// observer. iOS releases the file descriptor on process death, even when force-quit
+/// callbacks never execute. A normal background/suspended app retains the lock.
+final class WidgetPlaybackOwner {
+    private let descriptor: Int32
+    private static let name = "widget-playback-owner.lock"
+
+    init?(container: URL?) {
+        guard let container else { return nil }
+        let fd = Darwin.open(container.appendingPathComponent(Self.name).path, O_CREAT | O_RDWR | O_CLOEXEC, mode_t(0o600))
+        guard fd >= 0 else { return nil }
+        guard Darwin.flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            Darwin.close(fd)
+            return nil
+        }
+        descriptor = fd
+    }
+
+    deinit { Darwin.close(descriptor) }
+
+    /// nil means the container is unavailable, not that playback stopped.
+    static func isActive(container: URL?) -> Bool? {
+        guard let container else { return nil }
+        let fd = Darwin.open(container.appendingPathComponent(name).path, O_CREAT | O_RDWR | O_CLOEXEC, mode_t(0o600))
+        guard fd >= 0 else { return nil }
+        defer { Darwin.close(fd) }
+        if Darwin.flock(fd, LOCK_SH | LOCK_NB) == 0 {
+            Darwin.flock(fd, LOCK_UN)
+            return false
+        }
+        return errno == EWOULDBLOCK ? true : nil
+    }
+}
+
+extension NowPlayingSnapshot {
+    /// Never extrapolate a dead process's last 'playing' snapshot. Keep the cover, track and
+    /// last observed playhead so the next tap can resume normally.
+    func resolvingPlaybackOwner(_ active: Bool?) -> Self {
+        guard active == false, isPlaying else { return self }
+        var copy = self
+        copy.isPlaying = false
+        return copy
     }
 }
 

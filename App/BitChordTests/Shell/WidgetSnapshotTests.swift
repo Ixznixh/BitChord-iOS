@@ -7,6 +7,31 @@ import XCTest
 /// The widget's now-playing snapshot in the App Group (PORTING.md "Home-screen widgets", app side).
 @MainActor
 final class WidgetSnapshotTests: XCTestCase {
+    func testDeadPlaybackOwnerChangesPlayingSnapshotToPaused() throws {
+        let container = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: container) }
+
+        let snapshot = NowPlayingSnapshot(videoId: "v", title: "Track", artist: "Artist",
+                                          isPlaying: true, isLiked: false, shuffleEnabled: false,
+                                          repeatMode: "OFF", hasNext: false, hasPrevious: false,
+                                          positionMs: 5_000, durationMs: 20_000, updatedAt: .now)
+        XCTAssertEqual(WidgetPlaybackOwner.isActive(container: container), false)
+        var owner: WidgetPlaybackOwner? = try XCTUnwrap(WidgetPlaybackOwner(container: container))
+        XCTAssertNotNil(owner)
+        XCTAssertEqual(WidgetPlaybackOwner.isActive(container: container), true)
+        XCTAssertEqual(snapshot.resolvingPlaybackOwner(true), snapshot)
+        owner = nil
+        XCTAssertNil(owner)
+        XCTAssertEqual(WidgetPlaybackOwner.isActive(container: container), false)
+        let paused = snapshot.resolvingPlaybackOwner(WidgetPlaybackOwner.isActive(container: container))
+        XCTAssertFalse(paused.isPlaying)
+        XCTAssertEqual(paused.videoId, snapshot.videoId)
+        XCTAssertEqual(paused.positionMs, snapshot.positionMs)
+        XCTAssertEqual(paused.progress, .paused(0.25))
+        XCTAssertEqual(snapshot.resolvingPlaybackOwner(nil), snapshot)
+    }
+
     func testPlayingWritesWhatTheWidgetShows() async throws {
         let suite = "bitchord.shell.widget.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -554,11 +554,14 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     private(set) var lastWritten: NowPlayingSnapshot?
     private var queueShapeTracker: ChangeTracker?
     private var backgroundObserver: NSObjectProtocol?
+    private var terminationObserver: NSObjectProtocol?
+    private let playbackOwner: WidgetPlaybackOwner?
 
     init(player: PlayerController, defaults: UserDefaults? = NowPlayingSnapshot.sharedDefaults, reloadsWidgets: Bool = true) {
         self.player = player
         self.defaults = defaults
         self.reloadsWidgets = reloadsWidgets
+        playbackOwner = reloadsWidgets ? WidgetPlaybackOwner(container: NowPlayingSnapshot.containerURL) : nil
         if var existing = NowPlayingSnapshot.load(from: defaults) {
             if defaults === NowPlayingSnapshot.sharedDefaults,
                let fileURL = existing.artworkFileURL,
@@ -593,7 +596,14 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.write()
+                // A widget already drawn on the Home Screen should request a fresh entry.
+                self?.reload()
             }
+        }
+        terminationObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.write(playing: false) }
         }
         if player.currentSong != nil {
             write()
@@ -610,6 +620,7 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
         if let backgroundObserver {
             NotificationCenter.default.removeObserver(backgroundObserver)
         }
+        if let terminationObserver { NotificationCenter.default.removeObserver(terminationObserver) }
     }
 
     /// The parts of the queue the widget draws besides the song.
@@ -646,7 +657,7 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
             albumName: song.albumName,
             artworkURL: song.artworkAt(ArtworkSize.card),
             artworkFileName: nil,
-            isPlaying: playing ?? player.playWhenReady,
+            isPlaying: playing ?? player.isPlaying,
             isLiked: player.likeStatus(of: song) == .like,
             shuffleEnabled: player.shuffleEnabled,
             repeatMode: repeatMode,
@@ -995,8 +1006,19 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     }
 
     func playback(progress song: Song, positionMs: Int64, durationMs: Int64, isPlaying: Bool) {
-        // Position only: saved for extrapolation, but not worth a widget reload.
         guard let player, var snapshot = Self.snapshot(of: player, playing: isPlaying) else { return }
+        // A progress checkpoint can be the first actual playing/paused state after buffering.
+        // Do not silently update lastWritten without invalidating the widget in that case.
+        guard let previous = lastWritten, previous.videoId == snapshot.videoId,
+              previous.isPlaying == snapshot.isPlaying else {
+            write(playing: isPlaying)
+            return
+        }
+        // The widget extrapolates between checkpoints. Avoid repeated synchronous file writes
+        // on the UI thread, but never throttle a seek or a playback-state transition.
+        let elapsed = snapshot.updatedAt.timeIntervalSince(previous.updatedAt)
+        let expected = Double(previous.positionMs) + (previous.isPlaying ? elapsed * 1_000 : 0)
+        if elapsed < 2, abs(Double(snapshot.positionMs) - expected) < 1_500 { return }
         snapshot.artworkFileName = lastWritten?.artworkFileName
         snapshot.backgroundColors = lastColors
         snapshot.recentItems = recentItems

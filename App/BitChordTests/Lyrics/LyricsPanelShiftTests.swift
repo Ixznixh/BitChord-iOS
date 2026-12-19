@@ -77,6 +77,22 @@ final class LyricsPanelShiftTests: XCTestCase {
         XCTAssertGreaterThan(checked, 100)
     }
 
+    func testLyricsLeaveRoomForTranslationControls() throws {
+        let clock = LyricFrameClock()
+        let panelHeight: CGFloat = 220
+        let host = renderLyricsView(
+            LyricsPanelContent(lines: LyricsDemo.wordSynced, subLines: nil, looking: false,
+                               trackKey: "t", clock: clock, isPlaying: false,
+                               translation: LyricsTranslationController(), onSeek: { _ in })
+                .frame(height: panelHeight)
+                .padding(.horizontal, LyricsPanelMetrics.gutter),
+            settings: makeTestSettings()
+        )
+        host.view.layoutIfNeeded()
+        let scroll = try XCTUnwrap(host.view.lyricsDescendants(of: UIScrollView.self).first)
+        XCTAssertLessThanOrEqual(scroll.bounds.height, panelHeight - LyricsPanelMetrics.discRow)
+    }
+
     /// While the lookup is out, the placeholder bars must not run on past
     /// the panel over the scrubber, the transport and the volume row. They stay inside the panel.
     func testTheLoadingPlaceholderStaysInsideThePanel() {

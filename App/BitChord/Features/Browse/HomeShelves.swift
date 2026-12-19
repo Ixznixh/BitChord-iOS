@@ -245,28 +245,23 @@ private struct RecentTrackRow: View {
     let onOpen: (ShelfItem) -> Void
     var onMenu: ((ShelfItem) -> Void)?
 
-    /// Set when the hold opened the sheet: the fill clears and the release isn't a tap. A new touch
-    /// clears it, and so does the button when it skips (Search's `holdWithoutTap`).
-    @State private var held = false
+    @State private var pressing = false
 
     var body: some View {
-        // A button, so the row lights under the finger and clears on a scroll, as Search's rows
-        // do. The More button sits over the row rather than in its label, a button of its own.
-        Button {
-            if held { held = false } else { onOpen(item) }
-        } label: {
-            row.contentShape(Rectangle())
-        }
-        .buttonStyle(SwipeableRowButtonStyle(swiping: held))
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.4)
-                .onChanged { _ in held = false }
-                .onEnded { _ in
-                    held = true
+        HStack(spacing: 0) {
+            row
+                .contentShape(Rectangle())
+                .background(pressing ? Color.primary.opacity(0.08) : Color.clear)
+                // The same tap/hold recognizers as the grid cards. Unlike a Button combined
+                // with simultaneous LongPressGesture, a horizontal drag cancels the tap.
+                .onTapGesture { onOpen(item) }
+                .onLongPressGesture(minimumDuration: 0.4, maximumDistance: 10) {
                     onMenu?(item)
+                } onPressingChanged: { down in
+                    pressing = down
                 }
-        )
-        .overlay(alignment: .trailing) { if onMenu != nil { moreButton } }
+            if onMenu != nil { moreButton }
+        }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { onOpen(item) }
@@ -292,9 +287,6 @@ private struct RecentTrackRow: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if onMenu != nil {
-                moreButton.hidden().accessibilityHidden(true)
-            }
         }
         .padding(.vertical, 4)
     }

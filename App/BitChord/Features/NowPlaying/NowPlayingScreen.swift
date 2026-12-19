@@ -294,14 +294,16 @@ private struct PortraitPlayer: View {
             if hero, bannerHeight > 0 {
                 PlayerHeroBanner(
                     image: artworkImage,
-                    canvas: main ? model.canvas.canvas : nil,
+                    // Keep the one video layer mounted across lyrics/queue toggles.
+                    // Starting a new AVPlayer on every flip caused the UI to stall.
+                    canvas: model.canvas.canvas,
                     isPlaying: player.isPlaying,
-                    pausedForTransition: moving,
+                    pausedForTransition: moving || !main,
                     onCanvasRendered: { rendered in
                         model.canvas.rendered = rendered
                         if !rendered { model.clearLiveCanvasBlur() }
                     },
-                    onCanvasFrame: canvasFrameHandler()
+                    onCanvasFrame: main && !moving ? canvasFrameHandler() : nil
                 )
                 .docked(
                     open: CGRect(x: 0, y: 0, width: size.width, height: bannerHeight),
@@ -553,12 +555,12 @@ private struct PortraitPlayer: View {
                             image: image,
                             canvas: main ? model.canvas.canvas : nil,
                             isPlaying: player.isPlaying,
-                            pausedForTransition: router.nowPlaying.isMoving,
+                            pausedForTransition: router.nowPlaying.isMoving || !main,
                             onCanvasRendered: { rendered in
                                 model.canvas.rendered = rendered
                                 if !rendered { model.clearLiveCanvasBlur() }
                             },
-                            onCanvasFrame: canvasFrameHandler()
+                            onCanvasFrame: main && !router.nowPlaying.isMoving ? canvasFrameHandler() : nil
                         )
                         .docked(open: rect, shape: ArtworkShape(corner: main ? 8 : 6, castsShadow: image != nil), pose: pose)
                         .animation(reduceAnimation ? nil : .spring(response: 0.55, dampingFraction: 0.62), value: player.playWhenReady)
@@ -760,16 +762,15 @@ private struct PortraitPlayer: View {
     private func canvasFrameHandler() -> (ArtworkPixels) -> Void {
         let model = self.model
         let useLegacy = settings.legacyMeshGradient
+        let dock = router.nowPlaying
         return { frame in
+            guard !dock.isMoving, !model.panes.panelOpen else { return }
             if useLegacy {
                 model.legacyPalette.receiveCanvasFrameSync(frame)
             } else {
                 model.mesh.receiveCanvasFrameSync(frame)
             }
             model.tint.receiveCanvasFrameSync(frame)
-            if model.panes.panelOpen {
-                model.updateLiveCanvasBlur(from: frame)
-            }
         }
     }
 }

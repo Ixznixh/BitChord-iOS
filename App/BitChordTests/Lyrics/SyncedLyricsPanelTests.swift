@@ -10,6 +10,18 @@ import XCTest
 final class SyncedLyricsPanelTests: XCTestCase {
     private let lines = LyricsDemo.wordSynced
 
+    func testTamilFallbackFontCanUseItsNaturalLeading() throws {
+        let layout = LyricTextLayout(text: "தமிழ் மொழியின் அழகான எழுத்துகள் பல வரிகளில்", typeface: .synced, width: 180)
+        let style = try XCTUnwrap(layout.storage.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        XCTAssertEqual(style.minimumLineHeight, LyricTypeface.synced.lineHeight)
+        XCTAssertEqual(style.maximumLineHeight, 0, "fallback glyphs must not be forced into a Latin line box")
+        XCTAssertGreaterThan(layout.rows.count, 1)
+        for (previous, next) in zip(layout.rows, layout.rows.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(next.top, previous.bottom - 0.5)
+        }
+        XCTAssertGreaterThanOrEqual(layout.size.height, try XCTUnwrap(layout.rows.last).bottom)
+    }
+
     /// A known track shows word-by-word highlighting in time with the music. As the
     /// clock moves through a line the sweep's edge moves across it, word by word, and the lit
     /// copy is only redrawn while the clock is inside the line.
