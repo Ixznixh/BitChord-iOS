@@ -6,6 +6,47 @@
   "iconURL": "https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/.github/assets/icon.png",
   "sourceURL": "https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/source.json",
   "tintColor": "#E5404F",
-  "apps": [],
-  "news": []
+  "apps": [
+    {
+      "name": "BitChord",
+      "bundleIdentifier": "com.music.bitchord",
+      "developerName": "bubu",
+      "subtitle": "BitChord iOS",
+      "localizedDescription": "BitChord for iPhone and iPad — independently maintained by bubu.\n\nMUSIC & DISCOVERY\n• YouTube Music streaming with or without Google sign-in\n• Home, Explore, moods, genres, charts, new releases and recommendations\n• Customizable Home shelves: show, hide and reorder, including Recents, Top Picks and Find Your Mood\n• Home category filters, Speed Dial and recently played\n• Search suggestions, history and filters for songs, videos, albums, artists and playlists\n• Artist pages, album pages and playlist radio recommendations\n\nPLAYER & AUDIO\n• Full player, mini player and swipe-to-skip gestures\n• Queue, Play Next, swipe-to-queue, drag to reorder, queue history and restart persistence\n• Shuffle, repeat, autoplay, related-song radio and playback speed\n• Best Part: jump to the most replayed section or chorus when available\n• Improved background playback and lock-screen interruption handling\n• Lock-screen, Control Center and headphone media controls\n• Separate Wi-Fi and cellular audio quality, automatic quality upgrades and source fallback\n• Optional lossless, Hi-Res and Dolby Atmos streams with compatible sources and devices\n• Built-in equalizer, loudness normalization, stereo widening and skip silence\n• Crossfade, existing AutoMix, sleep timer and song/version switching with smart alignment\n• Codec, bitrate, sample rate, bit depth and audio pipeline statistics\n• Audio output and volume controls\n\nLYRICS\n• Line and word-synced lyrics, backing vocals, duets, instrumental gaps and focus blur\n• Multiple lyrics providers with adjustable priority and per-song selection\n• Global and per-song timing offsets, enhanced LRC support\n• Lyrics translation and romanization\n• Share selected lyrics as an image and cache lyrics locally\n\nARTWORK & CUSTOMIZATION\n• Liquid Glass menus and sheets on supported iOS versions\n• Large static lock-screen artwork with matching blur on supported iOS versions\n• Dynamic artwork colours, mesh gradients and full-screen cover art\n• In-app animated artwork from supported Canvas and cover-art providers\n• Light, Dark and System themes; custom app icons\n• Reduced motion and blur options, configurable haptics\n• Keep screen awake, hide player handle, volume bar and song status\n• Landscape player and iPad layout\n• Multilingual interface including Persian and Swedish\n\nLIBRARY & OFFLINE\n• Google multi-account and personal/brand profile support\n• Liked songs, playlists, artist subscriptions and listening history\n• Playlist creation, editing, sorting, pinning and bulk downloads\n• Connected Spotify library and Liked Songs, matched to playable music\n• Spotify playlist import with language preference and privacy choices\n• Local playlists and imports from the Files app\n• Offline downloads with metadata and lyrics\n• Download quality and Wi-Fi-only options\n• On-device song cache from 512 MB to 10 GB or unlimited; cache controls\n• SMB and WebDAV network libraries\n\nSOURCES & INTEGRATIONS\n• Optional JioSaavn and compatible audio add-ons\n• Add-on testing and reordering, improved expired-link handling and faster source fallback\n• Listen Together parties with synchronized queues, invite codes, links, QR codes and custom servers\n• Last.fm browser login, ListenBrainz and scrobbling retry queue\n• Discord Rich Presence (subject to iOS background limitations)\n• Resonance integration with a configured server\n• Experimental PC-to-iPhone BitChord Connect on the local network\n\nREPLAY & iOS FEATURES\n• Listening statistics by month, year and all time\n• Top tracks, artists, albums and genres, Replay stories and shareable posters\n• Interactive Home Screen widgets with artwork, playback controls and progress\n• Widget artwork for Light, Dark and Clear modes\n• iOS Share extension and playback App Intents\n• Settings search, data backup and restore, local diagnostic logs\n• Animated welcome screen and optional sign-in\n• Independent in-app update notifications and release channel\n\nSelected Android v1.11.1 and upstream iOS v1.3 improvements are integrated while preserving our own iOS changes. CarPlay templates require a separate Apple entitlement and are not available in the standard sideloaded build. Experimental integrations, network services and some audio features depend on device, source and account compatibility.\n\nBuilt on the original open-source BitChord projects.\n\nGitHub Repository:\nhttps://github.com/Ixznixh/BitChord-iOS",
+      "iconURL": "https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/.github/assets/icon.png",
+      "tintColor": "#E5404F",
+      "category": "entertainment",
+      "versions": [
+        {
+          "version": "1.0.4",
+          "buildVersion": "22",
+          "date": "2026-12-19T02:36:33+00:00",
+          "sha256": "545dcf19c270db6d39fad4edc77e1fbe250b37d95fe7d646a31b09a8d277514d",
+          "localizedDescription": "Testing release — passed automated CI and IPA verification; physical iPhone validation is pending.\n\nBitChord by bubu — our first independent iOS build (1.0.4, Build 22).\n\n## What's new\n- Independent in-app update channel, with Software Update notifications, What's New, Download Now and Remind Me Later.\n- Our own SideStore and AltStore source with synchronized release information.\n- Preserves the Build 21 playback, artwork, widgets, lyrics, library, recommendations and integrations.\n- Remote crash submission to the original developer is disabled; local diagnostics remain available.\n- CarPlay integration code is present, but native CarPlay requires Apple-approved signing and is not active in this standard IPA.\n\n## Testing status\n- GitHub Actions Tests #91 completed successfully, including the validated unsigned IPA job.\n- Physical iPhone testing is pending. Report any playback, lock-screen, offline, queue or widget issues before stable promotion.",
+          "downloadURL": "https://github.com/Ixznixh/BitChord-iOS/releases/download/v1.0.4-build22/BitChord-1.0.4-22.ipa",
+          "size": 43896232,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.security.application-groups"
+        ],
+        "privacy": {
+          "NSAppleMusicUsageDescription": "BitChord plays music from your library.",
+          "NSLocalNetworkUsageDescription": "BitChord connects to SMB and WebDAV servers, Listen Together parties and paired BitChord Connect devices on your local network.",
+          "NSPhotoLibraryAddUsageDescription": "BitChord saves your Replay poster to Photos."
+        }
+      },
+      "version": "1.0.4",
+      "versionDate": "2026-12-19T02:36:33+00:00",
+      "versionDescription": "Testing release — passed automated CI and IPA verification; physical iPhone validation is pending.\n\nBitChord by bubu — our first independent iOS build (1.0.4, Build 22).\n\n## What's new\n- Independent in-app update channel, with Software Update notifications, What's New, Download Now and Remind Me Later.\n- Our own SideStore and AltStore source with synchronized release information.\n- Preserves the Build 21 playback, artwork, widgets, lyrics, library, recommendations and integrations.\n- Remote crash submission to the original developer is disabled; local diagnostics remain available.\n- CarPlay integration code is present, but native CarPlay requires Apple-approved signing and is not active in this standard IPA.\n\n## Testing status\n- GitHub Actions Tests #91 completed successfully, including the validated unsigned IPA job.\n- Physical iPhone testing is pending. Report any playback, lock-screen, offline, queue or widget issues before stable promotion.",
+      "downloadURL": "https://github.com/Ixznixh/BitChord-iOS/releases/download/v1.0.4-build22/BitChord-1.0.4-22.ipa",
+      "size": 43896232
+    }
+  ],
+  "news": [],
+  "featuredApps": [
+    "com.music.bitchord"
+  ]
 }
