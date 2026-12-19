@@ -54,10 +54,10 @@ public struct AutoplayLoader: Sendable {
         let candidates = smartDJ?.rank(related) ?? related
         return QueueBuilder.extend(existing: existing, candidates: candidates, limit: limit).map { song in
             var tagged = song
-            tagged.radioName = smartDJ == nil ? seedSong.radioName : nil
-            tagged.playbackSource = smartDJ == nil ? seedSong.playbackSource : "Smart DJ"
-            tagged.playbackSourceType = smartDJ == nil ? seedSong.playbackSourceType : nil
-            tagged.playbackSourceId = smartDJ == nil ? seedSong.playbackSourceId : nil
+            tagged.radioName = seedSong.radioName
+            tagged.playbackSource = seedSong.playbackSource
+            tagged.playbackSourceType = seedSong.playbackSourceType
+            tagged.playbackSourceId = seedSong.playbackSourceId
             return tagged.asQueueEntry(.autoplay)
         }
     }
