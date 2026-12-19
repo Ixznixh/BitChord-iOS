@@ -603,15 +603,15 @@ struct PlayerActionRow: View {
             }
             .accessibilityIdentifier("nowPlaying.output")
             PillDivider()
+            if showSmartDJ {
+                SmartDJMenu()
+                PillDivider()
+            }
             PillSegment(symbol: "person.fill", highlighted: party.inParty, width: showSmartDJ ? 56 : 64,
                         trailing: party.inParty ? "\(party.members)" : nil,
                         label: party.inParty ? L10n.listenTogetherOpenCount(party.members) : L10n.listenTogetherOpen) {
                 Haptics.shared.play(.tap)
                 onParty()
-            }
-            if showSmartDJ {
-                PillDivider()
-                SmartDJMenu()
             }
         }
     }
