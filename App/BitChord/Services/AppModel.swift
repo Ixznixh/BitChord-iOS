@@ -633,18 +633,18 @@ final class AppModel {
         return true
     }
 
-    /// Use iOS's own separate speech session; never change playback's category, sample rate, DSP,
+    /// Share the existing playback audio session; never change its category, sample rate, DSP,
     /// volume or route. Short announcements only; don't wake the app for speech in the background.
     private func speakSmartDJ(_ message: String?) {
         guard let message else {
-            smartDJSpeech?.stopSpeaking(at: .immediate)
+            if let speech = smartDJSpeech, speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
             return
         }
         guard launch.integratesWithSystem, !launch.isUITest, isInForeground,
               player.playWhenReady, queue.smartDJEnabled, queue.smartDJVoiceEnabled else { return }
         let speech = smartDJSpeech ?? AVSpeechSynthesizer()
         smartDJSpeech = speech
-        speech.usesApplicationAudioSession = false
+        speech.usesApplicationAudioSession = true
         if speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
         let utterance = AVSpeechUtterance(string: message)
         utterance.voice = AVSpeechSynthesisVoice(language: "en-IN") ?? AVSpeechSynthesisVoice(language: "en-US")
