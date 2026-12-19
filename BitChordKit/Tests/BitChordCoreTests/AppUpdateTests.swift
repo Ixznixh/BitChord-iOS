@@ -73,6 +73,26 @@ final class AppUpdateTests: XCTestCase {
         XCTAssertEqual(AppUpdate.downloadURL.absoluteString, "https://github.com/Ixznixh/BitChord-iOS/releases")
     }
 
+    func testInstallLinksPointToTheExactPublishedIPA() throws {
+        let update = try XCTUnwrap(AppUpdate.available(in: source(version: "1.0.4", build: "24"),
+                                                       currentVersion: "1.0.4", currentBuild: "23"))
+        let expected = "https://github.com/Ixznixh/BitChord-iOS/releases/download/v1.0.4-build24/BitChord-1.0.4-24.ipa"
+        XCTAssertEqual(update.releaseIPAURL?.absoluteString, expected)
+        XCTAssertEqual(update.sideloaderInstallURLs.compactMap(\.scheme), ["sidestore", "altstore-classic", "altstore"])
+        for url in update.sideloaderInstallURLs {
+            XCTAssertEqual(url.host, "install")
+            XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+                           [URLQueryItem(name: "url", value: expected)])
+        }
+    }
+
+    func testNonPublishedPrereleaseVersionUsesTheWebFallback() throws {
+        let update = try XCTUnwrap(AppUpdate.available(in: source(version: "1.0.5-beta", build: "24"),
+                                                       currentVersion: "1.0.4", currentBuild: "23"))
+        XCTAssertNil(update.releaseIPAURL)
+        XCTAssertTrue(update.sideloaderInstallURLs.isEmpty)
+    }
+
     func testFetchUsesTheSourceWithoutSendingAppData() async throws {
         let stub = URLProtocolStub()
         stub.register(url: AppUpdate.sourceURL, response: .data(source()))

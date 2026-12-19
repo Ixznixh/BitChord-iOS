@@ -10,6 +10,30 @@ public struct AppUpdate: Decodable, Hashable, Sendable {
     private static let bundleIdentifier = "com.music.bitchord"
     public static let downloadURL = URL(string: "https://github.com/Ixznixh/BitChord-iOS/releases")!
 
+    /// The publisher verifies and names each IPA using its numeric version and build. Derive
+    /// the exact trusted fork URL, rather than accepting arbitrary install URLs from the feed.
+    public var releaseIPAURL: URL? {
+        guard let versionParts = try? Self.components(version), !versionParts.prerelease,
+              let buildParts = try? Self.components(buildVersion), !buildParts.prerelease else { return nil }
+        return Self.downloadURL
+            .appendingPathComponent("download")
+            .appendingPathComponent("v\(version)-build\(buildVersion)")
+            .appendingPathComponent("BitChord-\(version)-\(buildVersion).ipa")
+    }
+
+    /// Prefer SideStore, then AltStore Classic (including its legacy scheme). These URLs hand
+    /// the verified release to the sideloader; it owns any signing and installation prompts.
+    public var sideloaderInstallURLs: [URL] {
+        guard let ipa = releaseIPAURL else { return [] }
+        return ["sidestore", "altstore-classic", "altstore"].compactMap { scheme in
+            var components = URLComponents()
+            components.scheme = scheme
+            components.host = "install"
+            components.queryItems = [URLQueryItem(name: "url", value: ipa.absoluteString)]
+            return components.url
+        }
+    }
+
     public static func available(
         in data: Data, currentVersion: String, currentBuild: String
     ) throws -> AppUpdate? {

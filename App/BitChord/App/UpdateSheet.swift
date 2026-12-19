@@ -130,7 +130,7 @@ struct UpdateSheet: View {
             : AnyLayout(VStackLayout(spacing: 4))
         return layout {
             Button {
-                AppUpdateNotice.download(in: router)
+                Task { await AppUpdateNotice.download(update, in: router) }
             } label: {
                 HStack(spacing: 8) {
                     Text(L10n.downloadNow)
