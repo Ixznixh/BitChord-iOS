@@ -663,17 +663,12 @@ private struct SmartDJMenu: View {
                 }
             }
         } label: {
-            HStack(spacing: 3) {
-                if app.smartDJPreparing || searching {
-                    ProgressView().tint(.white).controlSize(.mini)
-                } else {
-                    Image(systemName: "sparkles").font(.system(size: 12, weight: .semibold))
-                }
-                Text("DJ").font(.system(size: 12, weight: .bold))
-            }
-            .foregroundStyle(queue.smartDJEnabled ? Color.accentColor : Color.white.opacity(0.8))
+            SmartDJGlassIcon(
+                enabled: queue.smartDJEnabled,
+                busy: app.smartDJPreparing || searching,
+                reduceBlur: app.settings.reduceDynamicBlur
+            )
             .frame(width: 48, height: 44)
-            .background(Color.white.opacity(queue.smartDJEnabled ? 0.16 : 0))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -699,6 +694,59 @@ private struct SmartDJMenu: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text("Try another song or artist. Your current queue is unchanged.")
+        }
+    }
+}
+
+/// The compact, original Smart DJ mark. Real system glass on iOS 26, with a simpler
+/// material fallback on older iOS and a solid fill when the listener reduces blur.
+private struct SmartDJGlassIcon: View {
+    let enabled: Bool
+    let busy: Bool
+    let reduceBlur: Bool
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var blue: Color {
+        enabled ? Color(red: 0.04, green: 0.42, blue: 0.72) : Color(red: 0.10, green: 0.26, blue: 0.42)
+    }
+
+    private var mint: Color {
+        Color(red: 0.52, green: 0.94, blue: 0.76)
+    }
+
+    var body: some View {
+        glassMark
+            .accessibilityHidden(true)
+    }
+
+    private var mark: some View {
+        ZStack {
+            if busy {
+                ProgressView().tint(mint).controlSize(.small)
+            } else {
+                Circle()
+                    .strokeBorder(mint.opacity(enabled ? 0.88 : 0.60), lineWidth: 1.4)
+                    .frame(width: 25, height: 25)
+                Image(systemName: "waveform")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(mint.opacity(enabled ? 1 : 0.78))
+            }
+        }
+        .frame(width: 36, height: 36)
+    }
+
+    @ViewBuilder
+    private var glassMark: some View {
+        if reduceBlur || reduceTransparency {
+            mark.background(blue, in: Circle())
+        } else if #available(iOS 26.0, *) {
+            mark.glassEffect(.regular.tint(blue.opacity(enabled ? 0.78 : 0.54)).interactive(), in: Circle())
+        } else {
+            mark
+                .background(.ultraThinMaterial, in: Circle())
+                .background(blue.opacity(0.90), in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75))
         }
     }
 }
