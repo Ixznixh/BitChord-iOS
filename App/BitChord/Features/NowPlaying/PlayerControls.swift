@@ -531,6 +531,8 @@ struct PlayerActionRow: View {
     var onToggleAutoplay: () -> Void
     var onOpenOutput: () -> Void
     var onParty: () -> Void
+    var showSmartDJ = false
+    var reduceDynamicBlur = false
 
     @State private var shuffleTaps = PlayerTapThrottle(window: PlayerTapThrottle.shuffle)
     @State private var autoplayTaps = PlayerTapThrottle(window: PlayerTapThrottle.autoplay)
@@ -562,7 +564,7 @@ struct PlayerActionRow: View {
     }
 
     private var queueModes: some View {
-        Pill {
+        Pill(reduceBlur: reduceDynamicBlur) {
             PillSegment(symbol: AppSymbol.shuffle, highlighted: shuffleEnabled, width: 52,
                         label: shuffleEnabled ? L10n.shuffleOn : L10n.shuffleOff) {
                 guard shuffleTaps.allow() else { return }
@@ -594,19 +596,110 @@ struct PlayerActionRow: View {
     }
 
     private var outputPill: some View {
-        Pill {
-            PillSegment(symbol: "headphones", highlighted: false, width: 64, label: L10n.audioOutput) {
+        Pill(reduceBlur: reduceDynamicBlur) {
+            PillSegment(symbol: "headphones", highlighted: false, width: showSmartDJ ? 56 : 64, label: L10n.audioOutput) {
                 Haptics.shared.play(.tap)
                 onOpenOutput()
             }
             .accessibilityIdentifier("nowPlaying.output")
             PillDivider()
-            PillSegment(symbol: "person.fill", highlighted: party.inParty, width: 64,
+            if showSmartDJ {
+                SmartDJToggleButton()
+                PillDivider()
+            }
+            PillSegment(symbol: "person.fill", highlighted: party.inParty, width: showSmartDJ ? 56 : 64,
                         trailing: party.inParty ? "\(party.members)" : nil,
                         label: party.inParty ? L10n.listenTogetherOpenCount(party.members) : L10n.listenTogetherOpen) {
                 Haptics.shared.play(.tap)
                 onParty()
             }
+        }
+    }
+}
+
+/// Direct single-tap Smart DJ toggle centered inside the expanded Now Playing action capsule,
+/// matching Build 25 placement and proportions with no popup menu, confirmation or extra screen.
+private struct SmartDJToggleButton: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let queue = app.queue
+        let active = queue.smartDJEnabled
+        let busy = app.smartDJPreparing
+        Button {
+            Haptics.shared.play(active || busy ? .toggleOff : .toggleOn)
+            app.toggleSmartDJ()
+        } label: {
+            SmartDJGlassIcon(
+                enabled: active,
+                busy: busy,
+                reduceBlur: app.settings.reduceDynamicBlur
+            )
+            .frame(width: 48, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Smart DJ")
+        .accessibilityValue(busy ? "Preparing" : (active ? "On" : "Off"))
+        .accessibilityHint("Double-tap to toggle personalized Smart DJ recommendations and voice commentary")
+        .accessibilityIdentifier("nowPlaying.smartDJ")
+    }
+}
+
+/// Compact, native Liquid Glass Smart DJ waveform icon matching Build 25 visual proportions
+/// (36×36 glass circle, 25×25 ring, 15pt waveform) with distinct active/inactive states and
+/// a lightweight spring animation on toggle.
+private struct SmartDJGlassIcon: View {
+    let enabled: Bool
+    let busy: Bool
+    let reduceBlur: Bool
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var tintBlue: Color {
+        enabled ? Color(red: 0.04, green: 0.48, blue: 0.82) : Color(red: 0.10, green: 0.24, blue: 0.40)
+    }
+
+    private var mint: Color {
+        enabled ? Color(red: 0.56, green: 0.98, blue: 0.80) : Color(red: 0.52, green: 0.90, blue: 0.74)
+    }
+
+    var body: some View {
+        glassMark
+            .scaleEffect(enabled ? 1.05 : 1.0)
+            .animation(.spring(response: 0.28, dampingFraction: 0.74), value: enabled)
+            .accessibilityHidden(true)
+    }
+
+    private var mark: some View {
+        ZStack {
+            if busy {
+                ProgressView()
+                    .tint(mint)
+                    .controlSize(.small)
+            } else {
+                Circle()
+                    .strokeBorder(mint.opacity(enabled ? 0.95 : 0.52), lineWidth: enabled ? 1.8 : 1.3)
+                    .frame(width: 25, height: 25)
+                Image(systemName: "waveform")
+                    .font(.system(size: 15, weight: enabled ? .bold : .semibold))
+                    .foregroundStyle(mint.opacity(enabled ? 1.0 : 0.74))
+            }
+        }
+        .frame(width: 36, height: 36)
+    }
+
+    @ViewBuilder
+    private var glassMark: some View {
+        if reduceBlur || reduceTransparency {
+            mark.background(tintBlue.opacity(enabled ? 0.95 : 0.65), in: Circle())
+        } else if #available(iOS 26.0, *) {
+            mark.glassEffect(.regular.tint(tintBlue.opacity(enabled ? 0.82 : 0.46)).interactive(), in: Circle())
+        } else {
+            mark
+                .background(.ultraThinMaterial, in: Circle())
+                .background(tintBlue.opacity(enabled ? 0.86 : 0.48), in: Circle())
+                .overlay(Circle().strokeBorder(Color.white.opacity(enabled ? 0.42 : 0.22), lineWidth: 0.8))
         }
     }
 }
@@ -646,13 +739,27 @@ private struct BottomGlyph: View {
 /// Several controls joined into one capsule by hairlines: the shape the player uses for a set of
 /// choices that answer the same question.
 private struct Pill<Content: View>: View {
+    var reduceBlur = false
     @ViewBuilder var content: Content
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    var body: some View {
+    private var segments: some View {
         HStack(spacing: 0) { content }
             .frame(height: 44)
-            .background(Capsule().fill(Color.white.opacity(0.12)))
             .clipShape(Capsule())
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if reduceBlur || reduceTransparency {
+            segments.background(Capsule().fill(Color.white.opacity(0.12)))
+        } else if #available(iOS 26.0, *) {
+            segments.glassEffect(.regular, in: Capsule())
+        } else {
+            segments
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75))
+        }
     }
 }
 

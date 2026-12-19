@@ -48,11 +48,14 @@ public struct AutoplayLoader: Sendable {
     ///
     /// An empty result (no YouTube seed, or nothing new in the mix) is not an error; a failed radio
     /// request throws.
-    public func loadTracks(existing: [Song], seedSong: Song, limit: Int = maxQueuedAutoplay) async throws -> [Song] {
+    public func loadTracks(existing: [Song], seedSong: Song, limit: Int = maxQueuedAutoplay, smartDJ: SmartDJSelection? = nil) async throws -> [Song] {
         guard let seed = await source.youtubeSeed(for: seedSong) else { return [] }
         let related = try await source.radio(seedVideoId: seed)
-        return QueueBuilder.extend(existing: existing, candidates: related, limit: limit).map { song in
+        let candidates = smartDJ?.rank(related) ?? related
+        return QueueBuilder.extend(existing: existing, candidates: candidates, limit: limit).map { song in
             var tagged = song
+            // Always preserve the seed's routing metadata (including for Smart DJ) so stream
+            // resolution, history and "Playing from" attribution match Build 23 exactly.
             tagged.radioName = seedSong.radioName
             tagged.playbackSource = seedSong.playbackSource
             tagged.playbackSourceType = seedSong.playbackSourceType
@@ -172,5 +175,193 @@ public enum AutoplayPolicy {
         loadInProgress: Bool
     ) -> Bool {
         enabled && !repeatAll && !loadInProgress && currentIndex >= 0 && currentIndex == itemCount - 1
+    }
+}
+
+// MARK: - Smart DJ (on-device, no external AI)
+
+/// On-device preference modes for Smart DJ. Existing radio providers supply playable catalogue
+/// tracks; Smart DJ only selects, filters and orders them using listening history, liked songs and
+/// skip feedback without replacing song IDs or routing metadata.
+public enum SmartDJVibe: String, CaseIterable, Hashable, Sendable {
+    case mix = "For You"
+    case familiar = "Familiar favourites"
+    case discovery = "Discover"
+}
+
+/// Lightweight script hint derived locally from track titles/artists so mixes respect Tamil,
+/// English and other listening languages without any cloud call.
+public enum SmartDJLanguageHint: String, Hashable, Sendable {
+    case tamil
+    case indic
+    case cjk
+    case arabic
+    case cyrillic
+    case latin
+
+    public static func detect(in text: String) -> SmartDJLanguageHint {
+        for scalar in text.unicodeScalars {
+            switch scalar.value {
+            case 0x0B80...0x0BFF: return .tamil
+            case 0x0900...0x0D7F: return .indic
+            case 0x3040...0x30FF, 0x4E00...0x9FFF, 0xAC00...0xD7AF: return .cjk
+            case 0x0600...0x06FF: return .arabic
+            case 0x0400...0x04FF: return .cyrillic
+            default: continue
+            }
+        }
+        return .latin
+    }
+
+    public static func preferredLanguages(from history: [Song]) -> Set<SmartDJLanguageHint> {
+        guard !history.isEmpty else { return [] }
+        var counts: [SmartDJLanguageHint: Int] = [:]
+        for song in history {
+            let hint = detect(in: song.title + " " + song.artist)
+            counts[hint, default: 0] += 1
+        }
+        return Set(counts.filter { $0.value >= 1 }.keys)
+    }
+
+    /// Best BCP-47 voice language for on-device announcements of a song or mix.
+    public var speechLanguage: String {
+        switch self {
+        case .tamil: return "ta-IN"
+        default: return "en-IN"
+        }
+    }
+}
+
+/// Immutable selection snapshot for one bounded recommendation fetch.
+public struct SmartDJSelection: Sendable {
+    public var vibe: SmartDJVibe
+    public var history: [Song]
+    public var ratings: [String: LikeStatus]
+    public var skipped: [Song]
+    public var preferredLanguages: Set<SmartDJLanguageHint>
+
+    public init(
+        vibe: SmartDJVibe,
+        history: [Song],
+        ratings: [String: LikeStatus] = [:],
+        skipped: [Song] = [],
+        preferredLanguages: Set<SmartDJLanguageHint>? = nil
+    ) {
+        self.vibe = vibe
+        self.history = history
+        self.ratings = ratings
+        self.skipped = skipped
+        self.preferredLanguages = preferredLanguages ?? SmartDJLanguageHint.preferredLanguages(from: history)
+    }
+
+    /// Rotates through distinct familiar artists (prioritizing liked tracks) while skipping
+    /// disliked, recently skipped and local-only files. Falls back cleanly to `current`.
+    public func seed(current: Song, round: Int, request: Song? = nil) -> Song {
+        if let request, request.canStartStation, !request.isDeviceFile { return request }
+        var seenArtists = Set<String>()
+        let eligible = history.filter { song in
+            song.canStartStation && !song.isDeviceFile &&
+            ratings[song.videoId] != .dislike &&
+            !skipped.contains(where: { QueueBuilder.isSameRecording($0, song) })
+        }
+        let liked = eligible.filter { ratings[$0.videoId] == .like }
+        let choices = (liked + eligible).filter { song in
+            let key = QueueBuilder.artistSet(song.artist).min() ?? song.videoId
+            return seenArtists.insert(key).inserted
+        }
+        guard !choices.isEmpty else { return current }
+        if vibe == .mix, round % 2 == 0, current.canStartStation, !current.isDeviceFile {
+            return current
+        }
+        let step = vibe == .mix ? (round / 2) : round
+        return choices[step % choices.count]
+    }
+
+    /// Stable ranking preserving radio relevance inside each bucket.
+    /// - Filters out unresolvable/device-only tracks, disliked songs and recently skipped recordings.
+    /// - Balances familiar favorites with fresh discoveries and boosts language matches.
+    /// - Never mutates or synthesizes song identifiers or metadata.
+    public func rank(_ songs: [Song]) -> [Song] {
+        let knownArtists = Set(history.flatMap { QueueBuilder.artistSet($0.artist) })
+        let skippedArtists = Set(skipped.flatMap { QueueBuilder.artistSet($0.artist) })
+        let knownIDs = Set(history.map(\.videoId))
+
+        let eligible = songs.filter { song in
+            !song.videoId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            song.canStartStation &&
+            !song.isDeviceFile &&
+            ratings[song.videoId] != .dislike &&
+            !skipped.contains(where: { QueueBuilder.isSameRecording($0, song) })
+        }
+
+        var familiar: [Song] = []
+        var fresh: [Song] = []
+        var demoted: [Song] = []
+
+        for song in eligible {
+            let artists = QueueBuilder.artistSet(song.artist)
+            if ratings[song.videoId] == .like {
+                familiar.append(song)
+            } else if !artists.isEmpty, !artists.isDisjoint(with: skippedArtists) {
+                demoted.append(song)
+            } else if knownIDs.contains(song.videoId) || (!artists.isEmpty && !artists.isDisjoint(with: knownArtists)) {
+                familiar.append(song)
+            } else {
+                fresh.append(song)
+            }
+        }
+
+        if !preferredLanguages.isEmpty {
+            let matchesLang: (Song) -> Bool = { song in
+                preferredLanguages.contains(SmartDJLanguageHint.detect(in: song.title + " " + song.artist))
+            }
+            familiar = familiar.filter(matchesLang) + familiar.filter { !matchesLang($0) }
+            fresh = fresh.filter(matchesLang) + fresh.filter { !matchesLang($0) }
+        }
+
+        switch vibe {
+        case .familiar:
+            return familiar + fresh + demoted
+        case .discovery:
+            return fresh + familiar + demoted
+        case .mix:
+            var interleaved: [Song] = []
+            interleaved.reserveCapacity(familiar.count + fresh.count + demoted.count)
+            for index in 0..<max(familiar.count, fresh.count) {
+                if index < familiar.count { interleaved.append(familiar[index]) }
+                if index < fresh.count { interleaved.append(fresh[index]) }
+            }
+            return interleaved + demoted
+        }
+    }
+}
+
+/// Pure, bounded commentary messages generated on-device (no generative AI API).
+public enum SmartDJCommentary {
+    public static func activation() -> String {
+        "Smart DJ is on. Building a mix from your listening history."
+    }
+
+    public static func vibeChange(_ vibe: SmartDJVibe) -> String {
+        switch vibe {
+        case .mix: return "Switching back to a balanced mix for you."
+        case .familiar: return "Playing more of your familiar favourites."
+        case .discovery: return "Branching out with fresh picks for you."
+        }
+    }
+
+    public static func introducing(song: Song, isSetStart: Bool) -> String? {
+        let artist = song.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = song.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !artist.isEmpty && !title.isEmpty {
+            return isSetStart ? "Starting the set with \(title) by \(artist)." : "Keeping the mix going with \(artist)."
+        }
+        if !artist.isEmpty {
+            return isSetStart ? "Starting the set with \(artist)." : "Keeping the mix going with \(artist)."
+        }
+        if !title.isEmpty {
+            return isSetStart ? "Up next, \(title)." : "Continuing your mix with \(title)."
+        }
+        return nil
     }
 }
