@@ -515,7 +515,7 @@ final class AppModel {
             guard song.localUri == nil else { return }
             let (allowed, spotifyFirst) = await MainActor.run {
                 (
-                    CanvasPolicy.isAllowed(
+                    self?.isInForeground == true && CanvasPolicy.isAllowed(
                         animatedCanvas: appSettings.animatedCanvas,
                         canvasOverCellular: appSettings.canvasOverCellular,
                         network: netMonitor.status
@@ -523,8 +523,13 @@ final class AppModel {
                     appSettings.prioritizeSpotifyCanvas
                 )
             }
-            guard allowed, let found = await canvasRepo.canvasFor(song, spotifyFirst: spotifyFirst) else { return }
+            // The lock screen uses a still portrait, warmed above. Speculative UHD video
+            // for neighbouring tracks is useful only while the app is visible.
+            guard allowed, !Task.isCancelled,
+                  let found = await canvasRepo.canvasFor(song, spotifyFirst: spotifyFirst),
+                  !Task.isCancelled else { return }
             _ = await PlayerCanvasClips.cache.fetchLocalClip(for: found, session: BitChordHTTP.session, preference: .ultraHD)
+            guard !Task.isCancelled else { return }
             _ = await PlayerCanvasPosters.load(for: found)
         }
         canvasArtworkWarmer = canvasWarmer
@@ -583,7 +588,13 @@ final class AppModel {
     }
 
     func scenePhaseChanged(_ phase: ScenePhase) {
+        let wasInForeground = isInForeground
         isInForeground = phase != .background
+        if wasInForeground != isInForeground {
+            // Cancel obsolete speculative video work on lock, and resume full-quality warming
+            // immediately on return. The regular queue/audio preloader is independent.
+            canvasArtworkWarmer?.schedule(PlayerArtworkWarmer.neighbours(in: player.queueState))
+        }
         if phase == .active {
             // Activation diagnostics. One cheap line per activation so a user's pasted log can answer:
             // which build, which kind of in-app page was on top (for example the sign-in web view),
@@ -599,10 +610,12 @@ final class AppModel {
         }
         if phase == .background {
             // Held open until the list is on disk: the process may be suspended a moment from now.
-            let token = UIApplication.shared.beginBackgroundTask(withName: "offline-backup")
-            Task {
-                await offlineBackup.flush()
-                UIApplication.shared.endBackgroundTask(token)
+            if offlineBackup.needsFlush {
+                let token = UIApplication.shared.beginBackgroundTask(withName: "offline-backup")
+                Task {
+                    await offlineBackup.flush()
+                    UIApplication.shared.endBackgroundTask(token)
+                }
             }
             didEnterBackground()
         }

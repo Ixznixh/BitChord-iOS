@@ -27,6 +27,7 @@ public final class CanvasClipCache: Sendable {
     private let directory: URL
     private let limitBytes: Int64
     private let lock = NSLock()
+    private let flights = CanvasDownloadFlights()
 
     /// - Parameters:
     ///   - directory: where clips live; created on init. The app passes a
@@ -85,16 +86,21 @@ public final class CanvasClipCache: Sendable {
         }
         if primary.isCanvasHLS { return primary }
         if let cached = localFile(for: primary) { return cached }
-        do {
-            let (data, response) = try await session.data(from: primary)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-            if status / 100 == 2, !data.isEmpty, let stored = store(data, for: primary) {
-                return stored
+        let key = CanvasDownloadFlights.Key(url: primary, session: ObjectIdentifier(session), kind: .progressive)
+        let stored = await flights.value(for: key) { [self] in
+            guard !Task.isCancelled else { return nil }
+            if let cached = localFile(for: primary) { return cached }
+            do {
+                let (data, response) = try await session.data(from: primary)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                guard !Task.isCancelled, status / 100 == 2, !data.isEmpty else { return nil }
+                return store(data, for: primary)
+            } catch {
+                return nil
             }
-        } catch {
-            // Fall through to streaming the remote URL.
         }
-        return primary
+        // Fall through to streaming the remote URL.
+        return stored ?? primary
     }
 
     /// The clip for `artwork` as a local file, for a caller that can't take a stream (the lock
@@ -111,8 +117,20 @@ public final class CanvasClipCache: Sendable {
             if url.isCanvasHLS {
                 let key = url.appendingPathExtension("mp4")
                 if let cached = localFile(for: key) { return cached }
-                if let data = await HLSClipAssembler.assemble(master: url, session: session, preference: preference),
-                   let stored = store(data, for: key) { return stored }
+                let kind: CanvasDownloadFlights.Key.Kind
+                switch preference {
+                case .ultraHD: kind = .ultraHD
+                case .balanced(let minimumSide): kind = .balanced(minimumSide)
+                }
+                let flightKey = CanvasDownloadFlights.Key(url: url, session: ObjectIdentifier(session), kind: kind)
+                let stored = await flights.value(for: flightKey) { [self] in
+                    guard !Task.isCancelled else { return nil }
+                    if let cached = localFile(for: key) { return cached }
+                    guard let data = await HLSClipAssembler.assemble(master: url, session: session, preference: preference),
+                          !Task.isCancelled else { return nil }
+                    return store(data, for: key)
+                }
+                if let stored { return stored }
             } else {
                 let served = await fetchClip(for: CanvasArtwork(url: url.absoluteString), session: session)
                 if served.isFileURL { return served }
@@ -198,5 +216,68 @@ public final class CanvasClipCache: Sendable {
 private extension URL {
     var isCanvasHLS: Bool {
         absoluteString.lowercased().contains(".m3u8")
+    }
+}
+
+
+/// The visible player and speculative artwork warmer can request the same expensive clip.
+/// One transfer/assembly serves both; leaving a screen cancels only its own wait, and the
+/// transfer stops when nobody needs it. Quality and session identity are part of the key.
+private actor CanvasDownloadFlights {
+    struct Key: Hashable, Sendable {
+        enum Kind: Hashable, Sendable { case progressive, ultraHD, balanced(Int) }
+        let url: URL
+        let session: ObjectIdentifier
+        let kind: Kind
+    }
+
+    private struct Flight {
+        let id: UUID
+        let task: Task<Void, Never>
+        var waiters: [UUID: CheckedContinuation<URL?, Never>]
+    }
+
+    private var flights: [Key: Flight] = [:]
+
+    func value(for key: Key, operation: @escaping @Sendable () async -> URL?) async -> URL? {
+        let waiter = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                if var flight = flights[key] {
+                    flight.waiters[waiter] = continuation
+                    flights[key] = flight
+                } else {
+                    let id = UUID()
+                    let task = Task<Void, Never>.detached(priority: Task.currentPriority) { [weak self] in
+                        let result = await operation()
+                        await self?.finish(key, id: id, result: result)
+                    }
+                    flights[key] = Flight(id: id, task: task, waiters: [waiter: continuation])
+                }
+            }
+        } onCancel: {
+            Task { await self.cancel(key, waiter: waiter) }
+        }
+    }
+
+    private func finish(_ key: Key, id: UUID, result: URL?) {
+        guard let flight = flights[key], flight.id == id else { return }
+        flights[key] = nil
+        for waiter in flight.waiters.values { waiter.resume(returning: result) }
+    }
+
+    private func cancel(_ key: Key, waiter: UUID) {
+        guard var flight = flights[key], let removed = flight.waiters.removeValue(forKey: waiter) else { return }
+        if flight.waiters.isEmpty {
+            flights[key] = nil
+            flight.task.cancel()
+        } else {
+            flights[key] = flight
+        }
+        removed.resume(returning: nil)
     }
 }

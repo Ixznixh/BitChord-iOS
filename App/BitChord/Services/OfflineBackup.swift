@@ -38,7 +38,13 @@ final class OfflineBackup {
     private let file: URL?
     private var entries: [String: Entry]
     private var saveTask: Task<Void, Never>?
-    private var writeTask: Task<Void, Never>?
+    private var writeTask: Task<Bool, Never>?
+    private var revision = 0
+    private var savedRevision = 0
+    private var writingRevision: Int?
+
+    /// A clean list needs no disk write when the scene goes to the background.
+    var needsFlush: Bool { file != nil && revision != savedRevision }
 
     /// - Parameter file: where the list of tracks is kept; nil keeps it in memory (tests).
     init(cache: AudioStreamCache?, file: URL?) {
@@ -57,18 +63,24 @@ final class OfflineBackup {
     /// Remembers tracks the cache is about to hold: the one that started, and the ones read ahead.
     /// The first is the most recent.
     func note(_ songs: [Song], at date: Date = Date()) {
+        var changed = false
         for (index, song) in songs.enumerated() {
             guard let id = Self.trackID(of: song) else { continue }
             // A track only read ahead doesn't outrank the last time it was actually played.
             let seenAt = date.addingTimeInterval(-TimeInterval(index))
             if index > 0, let known = entries[id], known.seenAt > seenAt { continue }
+            if let known = entries[id], known.seenAt == seenAt, known.song == song { continue }
             entries[id] = Entry(song: song, seenAt: seenAt)
+            changed = true
         }
         if entries.count > Self.limit {
             for id in entries.sorted(by: { $0.value.seenAt < $1.value.seenAt }).prefix(entries.count - Self.limit).map(\.key) {
                 entries[id] = nil
+                changed = true
             }
         }
+        guard changed else { return }
+        revision += 1
         scheduleSave()
     }
 
@@ -212,18 +224,33 @@ final class OfflineBackup {
     func flush() async {
         saveTask?.cancel()
         saveTask = nil
-        guard let file else { return }
+        guard let file, needsFlush else { return }
+        let target = revision
+        if let existing = writeTask, writingRevision == target {
+            if await existing.value { savedRevision = max(savedRevision, target) }
+            return
+        }
         let snapshot = entries
         let previous = writeTask
         let write = Task.detached(priority: .utility) {
-            await previous?.value
-            guard let data = try? JSONEncoder().encode(snapshot) else { return }
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            // The listener's play history: unreadable until the device is first unlocked.
-            try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            _ = await previous?.value
+            do {
+                let data = try JSONEncoder().encode(snapshot)
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                // The listener's play history: unreadable until the device is first unlocked.
+                try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                return true
+            } catch {
+                return false
+            }
         }
+        writingRevision = target
         writeTask = write
-        await write.value
+        if await write.value { savedRevision = max(savedRevision, target) }
+        if writingRevision == target {
+            writeTask = nil
+            writingRevision = nil
+        }
     }
 }
 

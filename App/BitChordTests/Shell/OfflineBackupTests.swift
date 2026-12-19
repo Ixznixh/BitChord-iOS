@@ -210,6 +210,44 @@ final class OfflineBackupTests: XCTestCase {
         XCTAssertEqual(listed.map(\.title), ["Title relaunch001"], "titles come back with the tracks")
     }
 
+    func testARepeatedCleanFlushDoesNotRewriteTheBackup() async throws {
+        let file = makeTemporaryDirectory(self).appending(path: "offline-backup.json")
+        let backup = OfflineBackup(cache: nil, file: file)
+        let first = song("relaunch001")
+        let date = Date()
+        XCTAssertFalse(backup.needsFlush)
+        backup.note([first], at: date)
+        XCTAssertTrue(backup.needsFlush)
+        await backup.flush()
+        XCTAssertFalse(backup.needsFlush)
+        let path = file.path(percentEncoded: false)
+        try FileManager.default.setAttributes([.modificationDate: Date.distantPast], ofItemAtPath: path)
+        let before = try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date
+        backup.note([first], at: date)
+        XCTAssertFalse(backup.needsFlush)
+        await backup.flush()
+        let after = try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date
+        XCTAssertEqual(before, after)
+        backup.note([song("relaunch002")], at: date.addingTimeInterval(1))
+        XCTAssertTrue(backup.needsFlush)
+        await backup.flush()
+        XCTAssertFalse(backup.needsFlush)
+        XCTAssertNotEqual(try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date, before)
+    }
+
+    func testABackupWriteFailureRemainsDirtyForRetry() async throws {
+        let directory = makeTemporaryDirectory(self)
+        let blocked = directory.appending(path: "blocked")
+        try Data([1]).write(to: blocked)
+        let backup = OfflineBackup(cache: nil, file: blocked.appending(path: "backup.json"))
+        backup.note([song("relaunch001")])
+        await backup.flush()
+        XCTAssertTrue(backup.needsFlush)
+        try FileManager.default.removeItem(at: blocked)
+        await backup.flush()
+        XCTAssertFalse(backup.needsFlush)
+    }
+
     func testAReadAheadDoesNotOutrankARealPlay() async throws {
         let cache = try makeTestCache(in: makeTemporaryDirectory(self))
         let backup = OfflineBackup(cache: cache, file: nil)

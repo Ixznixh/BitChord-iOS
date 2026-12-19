@@ -871,6 +871,8 @@ private struct ScaledLyricVoice: View {
 /// Android opens it on its own stamp and closes it on the next line's, each after the page has
 /// moved. Here it rides the page's move instead, a run-up earlier (see `LyricsList.follow`).
 private struct LyricGapRow: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.lyricsPanelChrome) private var chrome
     let line: LyricLine
     let until: Int
     /// Whether the row stands open; animated by the transaction that changes it.
@@ -890,7 +892,7 @@ private struct LyricGapRow: View {
         let swell: CGFloat = open ? 1 : 0
         let metrics = LyricsPanelMetrics.self
         Button(action: onTap) {
-            TimelineView(.animation(paused: !active)) { _ in
+            TimelineView(.animation(paused: !active || !chrome.active || scenePhase == .background)) { _ in
                 let span = max(until - line.timeMs, 1)
                 let through = min(max(Double(clock.positionMs - line.timeMs) / Double(span), 0), 1)
                 HStack(spacing: metrics.gapDotGap) {
@@ -948,6 +950,8 @@ private struct LyricSectionHeader: View {
 /// Stands in for the lyrics while the lookup is out: the shape of the page they will fill, a
 /// band of light crossing the whole column.
 private struct LyricsSkeleton: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.lyricsPanelChrome) private var chrome
     /// One entry per line of the song, one fraction per row it wraps to.
     private static let blocks: [[CGFloat]] = [
         [0.97, 0.54],
@@ -961,7 +965,7 @@ private struct LyricsSkeleton: View {
     var body: some View {
         GeometryReader { geometry in
             let column = geometry.size.width
-            TimelineView(.animation) { timeline in
+            TimelineView(.animation(paused: !chrome.active || scenePhase == .background)) { timeline in
                 let sweep = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period) / Self.period
                 VStack(alignment: .leading, spacing: 35) {
                     ForEach(Self.blocks.indices, id: \.self) { block in

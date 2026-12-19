@@ -89,6 +89,25 @@ final class CanvasClipCacheTests: XCTestCase {
         XCTAssertEqual(stub.requests.count, 1, "the loop after the first is served from disk")
     }
 
+    func testConcurrentProgressiveRequestsShareOneTransfer() async throws {
+        let stub = URLProtocolStub()
+        let bytes = Data("mp4-bytes".utf8)
+        stub.register(host: "example.com", path: "/canvas/a.mp4") { _ in
+            Thread.sleep(forTimeInterval: 0.08)
+            return .data(bytes)
+        }
+        let cache = try cache()
+        let artwork = CanvasArtwork(url: "https://example.com/canvas/a.mp4")
+        let session = stub.makeSession()
+
+        async let player = cache.fetchClip(for: artwork, session: session)
+        async let warmer = cache.fetchLocalClip(for: artwork, session: session)
+        let (first, second) = await (player, warmer)
+        XCTAssertEqual(first, second)
+        XCTAssertEqual(try Data(contentsOf: first), bytes)
+        XCTAssertEqual(stub.requests.count, 1)
+    }
+
     func testFetchClipStreamsHLSInsteadOfCachingIt() async throws {
         let stub = URLProtocolStub()
         let cache = try cache()
@@ -103,8 +122,10 @@ final class CanvasClipCacheTests: XCTestCase {
     /// never the stream.
     func testFetchLocalClipJoinsHLSIntoOneCachedFile() async throws {
         let stub = URLProtocolStub()
-        stub.register(host: "example.com", path: "/apple/clip.m3u8", response: .text(
-            "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS=\"avc1.64001f\",RESOLUTION=768x768\nv.m3u8"))
+        stub.register(host: "example.com", path: "/apple/clip.m3u8") { _ in
+            Thread.sleep(forTimeInterval: 0.08)
+            return .text("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS=\"avc1.64001f\",RESOLUTION=768x768\nv.m3u8")
+        }
         stub.register(host: "example.com", path: "/apple/v.m3u8", response: .text(
             "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:3.0,\nseg.m4s\n#EXT-X-ENDLIST"))
         stub.register(host: "example.com", path: "/apple/init.mp4", response: .data(Data("init".utf8)))
@@ -112,8 +133,13 @@ final class CanvasClipCacheTests: XCTestCase {
         let cache = try cache()
         let artwork = CanvasArtwork(url: "https://example.com/apple/clip.m3u8")
 
-        let joined = await cache.fetchLocalClip(for: artwork, session: stub.makeSession())
+        let session = stub.makeSession()
+        async let player = cache.fetchLocalClip(for: artwork, session: session)
+        async let warmer = cache.fetchLocalClip(for: artwork, session: session)
+        let (joined, shared) = await (player, warmer)
         let first = try XCTUnwrap(joined)
+        XCTAssertEqual(shared, first, "concurrent callers share the same HLS assembly")
+        XCTAssertEqual(stub.requests.count, 4, "only one assembly downloads the segments")
         XCTAssertEqual(first.pathExtension, "mp4", "AVFoundation reads the file by its extension")
         XCTAssertEqual(try Data(contentsOf: first), Data("initseg".utf8))
         let second = await cache.fetchLocalClip(for: artwork, session: stub.makeSession())
