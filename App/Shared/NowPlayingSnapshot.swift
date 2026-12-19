@@ -143,6 +143,7 @@ struct NowPlayingSnapshot: Codable, Hashable {
 /// observer. iOS releases the file descriptor on process death, even when force-quit
 /// callbacks never execute. A normal background/suspended app retains the lock.
 final class WidgetPlaybackOwner {
+    // Use the unqualified C function: Darwin.flock names the POSIX struct in Swift.
     private let descriptor: Int32
     private static let name = "widget-playback-owner.lock"
 
@@ -150,7 +151,7 @@ final class WidgetPlaybackOwner {
         guard let container else { return nil }
         let fd = Darwin.open(container.appendingPathComponent(Self.name).path, O_CREAT | O_RDWR | O_CLOEXEC, mode_t(0o600))
         guard fd >= 0 else { return nil }
-        guard Darwin.flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
             Darwin.close(fd)
             return nil
         }
@@ -165,8 +166,8 @@ final class WidgetPlaybackOwner {
         let fd = Darwin.open(container.appendingPathComponent(name).path, O_CREAT | O_RDWR | O_CLOEXEC, mode_t(0o600))
         guard fd >= 0 else { return nil }
         defer { Darwin.close(fd) }
-        if Darwin.flock(fd, LOCK_SH | LOCK_NB) == 0 {
-            Darwin.flock(fd, LOCK_UN)
+        if flock(fd, LOCK_SH | LOCK_NB) == 0 {
+            flock(fd, LOCK_UN)
             return false
         }
         return errno == EWOULDBLOCK ? true : nil
