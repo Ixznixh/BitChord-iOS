@@ -139,38 +139,59 @@ struct NowPlayingSnapshot: Codable, Hashable {
     }
 }
 
-/// The main app holds this nonblocking advisory lock for the lifetime of its playback
-/// observer. iOS releases the file descriptor on process death, even when force-quit
-/// callbacks never execute. A normal background/suspended app retains the lock.
+/// Lock-free playback-owner marker stored in the shared App Group container.
+///
+/// Previously this class retained a POSIX `flock()` descriptor inside the App Group container
+/// while suspended, which causes iOS RunningBoard to terminate the app with `0xdead10cc`
+/// when switching apps or locking the screen. Using an atomic marker file holds zero open
+/// descriptors and zero file locks, preventing `0xdead10cc` permanently.
 final class WidgetPlaybackOwner {
-    // Use the unqualified C function: Darwin.flock names the POSIX struct in Swift.
-    private let descriptor: Int32
-    private static let name = "widget-playback-owner.lock"
+    private struct Marker: Codable {
+        var active: Bool
+        var pid: Int32
+        var updatedAt: TimeInterval
+    }
+
+    private let fileURL: URL
+    private static let name = "widget-playback-owner.state"
+    private static let legacyLockName = "widget-playback-owner.lock"
 
     init?(container: URL?) {
         guard let container else { return nil }
-        let fd = Darwin.open(container.appendingPathComponent(Self.name).path, O_CREAT | O_RDWR | O_CLOEXEC, mode_t(0o600))
-        guard fd >= 0 else { return nil }
-        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
-            Darwin.close(fd)
+        // Clean up any legacy lock file left by older builds.
+        try? FileManager.default.removeItem(at: container.appendingPathComponent(Self.legacyLockName))
+        let url = container.appendingPathComponent(Self.name)
+        fileURL = url
+        guard Self.write(Marker(active: true, pid: ProcessInfo.processInfo.processIdentifier, updatedAt: Date().timeIntervalSince1970), to: url) else {
             return nil
         }
-        descriptor = fd
     }
 
-    deinit { Darwin.close(descriptor) }
+    deinit {
+        _ = Self.write(Marker(active: false, pid: ProcessInfo.processInfo.processIdentifier, updatedAt: Date().timeIntervalSince1970), to: fileURL)
+    }
 
     /// nil means the container is unavailable, not that playback stopped.
     static func isActive(container: URL?) -> Bool? {
         guard let container else { return nil }
-        let fd = Darwin.open(container.appendingPathComponent(name).path, O_CREAT | O_RDWR | O_CLOEXEC, mode_t(0o600))
-        guard fd >= 0 else { return nil }
-        defer { Darwin.close(fd) }
-        if flock(fd, LOCK_SH | LOCK_NB) == 0 {
-            flock(fd, LOCK_UN)
+        let url = container.appendingPathComponent(name)
+        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        guard let data = try? Data(contentsOf: url),
+              let marker = try? JSONDecoder().decode(Marker.self, from: data) else {
             return false
         }
-        return errno == EWOULDBLOCK ? true : nil
+        return marker.active
+    }
+
+    @discardableResult
+    private static func write(_ marker: Marker, to url: URL) -> Bool {
+        guard let data = try? JSONEncoder().encode(marker) else { return false }
+        do {
+            try data.write(to: url, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
     }
 }
 
