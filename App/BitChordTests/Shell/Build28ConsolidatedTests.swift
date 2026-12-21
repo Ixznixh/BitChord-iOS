@@ -107,4 +107,22 @@ final class Build28ConsolidatedTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(theme.gradientColors.count, 2)
         }
     }
+
+    func testWidgetOpenAppURLDoesNotExpandBigPlayer() {
+        XCTAssertEqual(SharedConstants.openAppURL.absoluteString, "bitchord://app")
+        XCTAssertNil(DeepLink.parse(SharedConstants.openAppURL), "Widget tap must open only the app, not the big player")
+        XCTAssertEqual(DeepLink.parse(SharedConstants.openPlayerURL), .player)
+    }
+
+    func testHomeSuggestionRankerOrdersSpotifyStyle() {
+        let sample = ShelfItem(title: "Song", subtitle: "Artist", thumbnailUrl: nil, videoId: "s1", browseId: nil)
+        let charts = HomeShelf(title: "Trending Charts", items: [sample])
+        let quick = HomeShelf(title: "Quick picks", items: [sample])
+        let mixed = HomeShelf(title: "Mixed for you", items: [sample])
+        let recent = HomeShelf(title: "Recently played", items: [sample])
+        let empty = HomeShelf(title: "Listen again", items: [])
+
+        let ordered = HomeSuggestionRanker.ordered([charts, mixed, empty, quick, recent])
+        XCTAssertEqual(ordered.map(\.title), ["Recently played", "Quick picks", "Mixed for you", "Trending Charts"])
+    }
 }

@@ -239,4 +239,17 @@ final class SmartDJV2Tests: XCTestCase {
             "Continuing your mix with Track."
         )
     }
+
+    func testAutoplay2MatchesMoodLanguageAndSpacesArtists() {
+        let seed = Song(videoId: "seed", title: "Chill Lofi Night", artist: "Artist A")
+        let sameArtistLofi = Song(videoId: "a1", title: "Soft Lofi Beats", artist: "Artist A")
+        let freshLofi = Song(videoId: "b1", title: "Calm Acoustic Chill", artist: "Artist B")
+        let freshLofi2 = Song(videoId: "c1", title: "Unplugged Lofi Mix", artist: "Artist C")
+        let partyOther = Song(videoId: "d1", title: "Club Dance Remix", artist: "Artist D")
+
+        let ranked = Autoplay2MixRanker.rank([partyOther, sameArtistLofi, freshLofi, freshLofi2], seed: seed)
+        XCTAssertEqual(ranked.count, 4)
+        XCTAssertEqual(ranked.last?.videoId, "d1", "Off-mood track should sit at the end")
+        XCTAssertNotEqual(ranked.first?.artist, "Artist A", "Fresh matching artist leads before repeating seed artist")
+    }
 }

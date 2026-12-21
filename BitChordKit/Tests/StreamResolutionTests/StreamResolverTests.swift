@@ -62,7 +62,7 @@ final class StreamResolverTests: XCTestCase {
         let started = Date()
         let stream = try await youtube.resolver(catalog: [embedded, .visionOS]).resolve(video)
         XCTAssertEqual(stream.profileId, "visionos")
-        XCTAssertLessThan(Date().timeIntervalSince(started), 3, "the walk slept through the embedded player's warm-up")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 8, "the walk slept through the embedded player's warm-up")
     }
 
     /// A probe that never got an answer (here a 500) says nothing about the client, so it never

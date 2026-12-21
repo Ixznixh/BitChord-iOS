@@ -200,7 +200,7 @@ final class HomeFeedModel {
         if prepend {
             let replacing = Set(shelves.map(\.feedKey))
             seenTitles.formUnion(replacing)
-            state = .success(shelves + page.filter { !replacing.contains($0.feedKey) })
+            state = .success(HomeSuggestionRanker.ordered(shelves + page.filter { !replacing.contains($0.feedKey) }))
             return
         }
         let added = shelves.filter { seenTitles.insert($0.feedKey).inserted }
@@ -212,6 +212,6 @@ final class HomeFeedModel {
                 page.append(shelf)
             }
         }
-        state = .success(page)
+        state = .success(HomeSuggestionRanker.ordered(page))
     }
 }

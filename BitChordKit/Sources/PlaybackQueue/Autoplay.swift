@@ -54,7 +54,7 @@ public struct AutoplayLoader: Sendable {
         if smartDJ != nil, seedSong.isDeviceFile { return [] }
         guard let seed = await source.youtubeSeed(for: seedSong) else { return [] }
         let related = try await source.radio(seedVideoId: seed)
-        let candidates = smartDJ?.rank(related) ?? related
+        let candidates = smartDJ?.rank(related) ?? Autoplay2MixRanker.rank(related, seed: seedSong)
         return QueueBuilder.extend(existing: existing, candidates: candidates, limit: limit).map { song in
             var tagged = song
             // Always preserve the seed's routing metadata (including for Smart DJ) so stream
@@ -178,6 +178,89 @@ public enum AutoplayPolicy {
         loadInProgress: Bool
     ) -> Bool {
         enabled && !repeatAll && !loadInProgress && currentIndex >= 0 && currentIndex == itemCount - 1
+    }
+}
+
+// MARK: - AutoPlay 2.0 (genre, mood, language & artist-diversity mix)
+
+/// Pure on-device ranking for ordinary AutoPlay 2.0.
+/// - Preserves original radio order as tiebreaker (keeps YouTube Music's relevance intact).
+/// - Matches script/language vibe of the seed song (e.g., Tamil, English, Hindi, etc.).
+/// - Scores genre/mood keyword affinity from titles/albums/radioName.
+/// - Spaces out tracks by the same artist so the mix never floods back-to-back songs.
+public enum Autoplay2MixRanker {
+    private static let moodKeywords: [[String]] = [
+        ["lofi", "lo-fi", "chill", "ambient", "sleep", "calm", "soft", "acoustic", "unplugged", "melody"],
+        ["party", "dance", "club", "dj", "remix", "edm", "bass", "kuthu", "mass", "banger", "beat"],
+        ["sad", "heartbreak", "breakup", "pain", "alone", "emotional", "miss"],
+        ["love", "romantic", "romance", "kadhal", "pyaar", "ishq", "feel"],
+        ["workout", "gym", "beast", "energy", "hype", "power", "motivation"],
+        ["classic", "retro", "90s", "80s", "old", "evergreen", "gold", "vintage"],
+        ["devotional", "bhajan", "mantra", "gospel", "worship", "spiritual"],
+        ["rap", "hip hop", "hip-hop", "drill", "trap", "freestyle"],
+    ]
+
+    public static func detectedMoodGroups(for song: Song) -> Set<Int> {
+        let haystack = [song.title, song.albumName ?? "", song.radioName ?? "", song.playbackSource ?? ""]
+            .joined(separator: " ")
+            .lowercased()
+        var matches = Set<Int>()
+        for (idx, group) in moodKeywords.enumerated() {
+            if group.contains(where: { haystack.contains($0) }) {
+                matches.insert(idx)
+            }
+        }
+        return matches
+    }
+
+    public static func rank(_ candidates: [Song], seed: Song) -> [Song] {
+        guard candidates.count > 1 else { return candidates }
+        let seedLang = SmartDJLanguageHint.detect(in: seed.title + " " + seed.artist)
+        let seedMoods = detectedMoodGroups(for: seed)
+        let seedArtists = QueueBuilder.artistSet(seed.artist)
+
+        let scored = candidates.enumerated().map { index, song -> (song: Song, score: Int, index: Int) in
+            var score = 0
+            let lang = SmartDJLanguageHint.detect(in: song.title + " " + song.artist)
+            if lang == seedLang { score += 40 }
+            if !seedMoods.isEmpty {
+                let songMoods = detectedMoodGroups(for: song)
+                score += seedMoods.intersection(songMoods).count * 25
+            }
+            let artists = QueueBuilder.artistSet(song.artist)
+            // Keep tracks from the same artist slightly below fresh related artists to mimic Spotify Radio.
+            if !artists.isEmpty, !seedArtists.isEmpty, !artists.isDisjoint(with: seedArtists) {
+                score -= 10
+            }
+            return (song, score, index)
+        }
+        .sorted { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.index < rhs.index
+        }
+        .map(\.song)
+
+        // Artist-spacing pass: avoid consecutive tracks from the same artist whenever another track exists.
+        var remaining = scored
+        var arranged: [Song] = []
+        arranged.reserveCapacity(scored.count)
+        var lastArtists = seedArtists
+
+        while !remaining.isEmpty {
+            if let pickIdx = remaining.firstIndex(where: { candidate in
+                let artists = QueueBuilder.artistSet(candidate.artist)
+                return artists.isEmpty || artists.isDisjoint(with: lastArtists)
+            }) {
+                let picked = remaining.remove(at: pickIdx)
+                arranged.append(picked)
+                lastArtists = QueueBuilder.artistSet(picked.artist)
+            } else {
+                let picked = remaining.removeFirst()
+                arranged.append(picked)
+                lastArtists = QueueBuilder.artistSet(picked.artist)
+            }
+        }
+        return arranged
     }
 }
 

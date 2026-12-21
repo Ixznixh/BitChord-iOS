@@ -528,7 +528,7 @@ struct CompactWidgetView: View {
         .widgetBackground(canvas) {
             WidgetAdaptiveBackground(colors: snapshot?.backgroundColors, forcedRenderingMode: forcedRenderingMode)
         }
-        .widgetURL(SharedConstants.openPlayerURL)
+        .widgetURL(SharedConstants.openAppURL)
     }
 }
 
@@ -625,7 +625,7 @@ struct WideWidgetView: View {
         .widgetBackground(canvas) {
             WidgetAdaptiveBackground(colors: snapshot?.backgroundColors, forcedRenderingMode: forcedRenderingMode)
         }
-        .widgetURL(SharedConstants.openPlayerURL)
+        .widgetURL(SharedConstants.openAppURL)
     }
 }
 
@@ -700,7 +700,7 @@ struct PillWidgetView: View {
                 .accessibilityHidden(true)
             }
         }
-        .widgetURL(SharedConstants.openPlayerURL)
+        .widgetURL(SharedConstants.openAppURL)
     }
 }
 
@@ -752,6 +752,6 @@ struct LargeWidgetView: View {
         .widgetAccentable()
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .widgetBackground(canvas) { WidgetCoverBackdrop(art: art, band: Self.band) }
-        .widgetURL(SharedConstants.openPlayerURL)
+        .widgetURL(SharedConstants.openAppURL)
     }
 }

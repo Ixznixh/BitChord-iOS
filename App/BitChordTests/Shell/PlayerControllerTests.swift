@@ -22,7 +22,7 @@ final class PlayerControllerWiringTests: XCTestCase {
         await waitUntil("the engine plays") { harness.engine.isPlaying }
         XCTAssertEqual(harness.resolver.requestedIds.first, first.videoId, "the stream is resolved through the app's resolver")
         let start = harness.player.position
-        try await Task.sleep(for: .seconds(1))
+        await waitUntil("the position advances") { harness.player.position > start + 0.5 }
         XCTAssertGreaterThan(harness.player.position, start + 0.5, "the position advances")
         XCTAssertEqual(harness.player.pipelineStatus, .playing)
         await waitUntil("the engine asks what follows") { harness.engine.upcomingItem?.song?.videoId == second.videoId }
