@@ -186,7 +186,7 @@ public enum AutoplayPolicy {
 /// On-device preference modes for Smart DJ. Existing radio providers supply playable catalogue
 /// tracks; Smart DJ only selects, filters and orders them using listening history, liked songs and
 /// skip feedback without replacing song IDs or routing metadata.
-public enum SmartDJVibe: String, CaseIterable, Hashable, Sendable {
+public enum SmartDJVibe: String, CaseIterable, Codable, Hashable, Sendable {
     case mix = "For You"
     case familiar = "Familiar favourites"
     case discovery = "Discover"

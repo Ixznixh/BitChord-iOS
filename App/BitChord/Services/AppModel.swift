@@ -505,7 +505,8 @@ final class AppModel {
         let facts = replayFacts
         Task.detached { facts.load() }
         trackers.append(ChangeTracker.track({ [settings] in ReplayText.genresAvailable(settings: settings) }) { facts.genresEnabled = $0 })
-        // Lyrics load when the track changes, whether or not the player is open.
+        // Lyrics load when the track changes while visible; defer network lookups in background to save battery.
+        currentLyrics.shouldLoadInBackground = { [weak self] in self?.isInForeground ?? true }
         currentLyrics.follow(player: player, settings: settings)
         // The real lock screen uses a still portrait offer, not the song's Canvas video.
         if launch.integratesWithSystem && !launch.isUITest {
@@ -524,11 +525,17 @@ final class AppModel {
             }
             guard song.localUri == nil else { return }
             let (allowed, spotifyFirst) = await MainActor.run {
-                (
-                    self?.isInForeground == true && CanvasPolicy.isAllowed(
+                let net = netMonitor.status
+                let constrainedOrCellular = net.isConstrained || net.interface == .cellular || net.isExpensive
+                let powerAllowed = PowerProfile.shared.allowsSpeculativeVideoWarming(
+                    isInForeground: self?.isInForeground == true,
+                    isCellularOrConstrained: constrainedOrCellular
+                )
+                return (
+                    powerAllowed && CanvasPolicy.isAllowed(
                         animatedCanvas: appSettings.animatedCanvas,
                         canvasOverCellular: appSettings.canvasOverCellular,
-                        network: netMonitor.status
+                        network: net
                     ),
                     appSettings.prioritizeSpotifyCanvas
                 )
@@ -640,6 +647,11 @@ final class AppModel {
         }
         guard launch.integratesWithSystem, !launch.isUITest,
               player.playWhenReady, queue.smartDJEnabled, queue.smartDJVoiceEnabled else { return }
+        let mode = SmartDJPreferences.shared.voiceMode
+        guard mode.allowsSpeaking(
+            isInForeground: isInForeground,
+            hasHeadphonesOutput: SmartDJPreferences.hasHeadphonesOutput()
+        ) else { return }
         let hint = queue.state.currentSong.map { SmartDJLanguageHint.detect(in: $0.title + " " + $0.artist) }
         smartDJVoice.speak(message, languageHint: hint)
     }
@@ -650,6 +662,7 @@ final class AppModel {
         if wasInForeground != isInForeground {
             // Cancel obsolete speculative video work on lock, and resume full-quality warming
             // immediately on return. The regular queue/audio preloader is independent.
+            if isInForeground { currentLyrics.resumeIfDeferred() }
             canvasArtworkWarmer?.schedule(PlayerArtworkWarmer.neighbours(in: player.queueState))
         }
         if phase == .active {

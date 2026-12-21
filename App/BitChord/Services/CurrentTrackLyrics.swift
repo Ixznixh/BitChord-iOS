@@ -24,6 +24,9 @@ final class CurrentTrackLyrics {
 
     @ObservationIgnored private let makeSession: @MainActor () -> LyricsSession
     @ObservationIgnored private var tracker: ChangeTracker?
+    /// Defer network lyrics fetches while the app is backgrounded to reduce wakeups and radio use.
+    @ObservationIgnored var shouldLoadInBackground: @MainActor () -> Bool = { true }
+    @ObservationIgnored private var deferredSong: (song: Song, duration: TimeInterval, settings: AppSettings)?
 
     /// What re-runs the lookup, as in Android's `LaunchedEffect(song.videoId, player.durationMs,
     /// syncedLyrics, lyricsSources, lyricsSourceOrder, prioritizeSyllableSync)`: the track, the
@@ -90,6 +93,7 @@ final class CurrentTrackLyrics {
     /// cheap no-op inside the session.
     func update(song: Song?, playerDuration: TimeInterval, settings: AppSettings) {
         guard let song else {
+            deferredSong = nil
             if trackId != nil {
                 trackId = nil
                 session.reset()
@@ -104,11 +108,23 @@ final class CurrentTrackLyrics {
             session.reset()
             session = makeSession()
         }
+        if !shouldLoadInBackground() {
+            deferredSong = (song, playerDuration, settings)
+            return
+        }
+        deferredSong = nil
         let durationMs = playerDuration > 0 ? Int(playerDuration * 1_000) : song.durationMillis
         session.load(
             LyricsTrack(videoId: song.videoId, title: song.title, artist: song.artist, album: song.albumName,
                         durationMs: durationMs, localFileURL: PlaybackSourceFactory.localFileURL(of: song)),
             preferences: LyricsPreferences(settings: settings)
         )
+    }
+
+    /// Runs any lyrics lookup that was deferred while the app was backgrounded.
+    func resumeIfDeferred() {
+        guard let pending = deferredSong else { return }
+        deferredSong = nil
+        update(song: pending.song, playerDuration: pending.duration, settings: pending.settings)
     }
 }

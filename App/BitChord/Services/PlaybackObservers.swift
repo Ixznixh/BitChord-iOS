@@ -555,6 +555,7 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     private var queueShapeTracker: ChangeTracker?
     private var backgroundObserver: NSObjectProtocol?
     private var terminationObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var reloadTask: Task<Void, Never>?
     private let playbackOwner: WidgetPlaybackOwner?
 
     init(player: PlayerController, defaults: UserDefaults? = NowPlayingSnapshot.sharedDefaults, reloadsWidgets: Bool = true) {
@@ -802,7 +803,17 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
 
     private func reload() {
         guard reloadsWidgets else { return }
-        WidgetCenter.shared.reloadAllTimelines()
+        reloadTask?.cancel()
+        let delay = PowerProfile.shared.widgetReloadDebounce
+        reloadTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: delay)
+            } catch {
+                return
+            }
+            guard let self, self.reloadsWidgets else { return }
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
 
     private func updateRecentItems(with snapshot: NowPlayingSnapshot) {

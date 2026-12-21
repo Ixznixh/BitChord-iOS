@@ -64,8 +64,33 @@ final class AppUpdateNotice {
         router.present(.update(available))
     }
 
-    /// Android's Download without an APK to fetch: the page opens outside the app and the sheet closes.
-    static func download(in router: AppRouter) {
+    /// Hands a direct IPA URL to SideStore or AltStore Classic when installed, falling back
+    /// safely to this fork's GitHub Releases page if no sideloader scheme can open it.
+    static func preferredDownloadURLs(for directIPAURL: URL?) -> [URL] {
+        guard let directIPAURL, directIPAURL.scheme == "https",
+              directIPAURL.host == "github.com",
+              directIPAURL.pathExtension.lowercased() == "ipa" else {
+            return [AppUpdate.downloadURL]
+        }
+        let encoded = directIPAURL.absoluteString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? directIPAURL.absoluteString
+        var urls: [URL] = []
+        if let sidestore = URL(string: "sidestore://install?url=\(encoded)") { urls.append(sidestore) }
+        if let altstore = URL(string: "altstore://install?url=\(encoded)") { urls.append(altstore) }
+        urls.append(AppUpdate.downloadURL)
+        return urls
+    }
+
+    /// Android's Download without an APK to fetch: tries SideStore/AltStore handoff when an exact
+    /// release asset URL is present, otherwise opens GitHub Releases outside the app.
+    static func download(in router: AppRouter, directIPAURL: URL? = nil) {
+        let candidates = preferredDownloadURLs(for: directIPAURL)
+        for url in candidates {
+            if url.scheme == "https" || UIApplication.shared.canOpenURL(url) {
+                router.openExternalURL(url)
+                router.dismissSheet()
+                return
+            }
+        }
         router.openExternalURL(AppUpdate.downloadURL)
         router.dismissSheet()
     }
