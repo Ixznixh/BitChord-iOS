@@ -184,22 +184,15 @@ struct WidgetCircularPlayButton: View {
         let isAccented = (forcedRenderingMode ?? renderingMode) == .accented
         let circle = ZStack {
             Circle()
-                .fill(.white.opacity(isLive ? (isAccented ? 0.92 : 1.0) : 0.40))
-            if isAccented {
-                Image(systemName: symbol)
-                    .font(.system(size: size * 0.40, weight: .bold))
-                    .offset(x: symbol == "play.fill" ? 1.5 : 0)
-                    .blendMode(.destinationOut)
-            } else {
-                Image(systemName: symbol)
-                    .font(.system(size: size * 0.40, weight: .bold))
-                    .foregroundStyle(.black)
-                    .offset(x: symbol == "play.fill" ? 1.5 : 0)
-            }
+                .fill(Color.white.opacity(isLive ? (isAccented ? 0.90 : 1.0) : 0.45))
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.40, weight: .bold))
+                .foregroundStyle(isAccented ? Color.black.opacity(0.88) : Color.black)
+                .offset(x: symbol == "play.fill" ? 1.5 : 0)
+                .contentTransition(.identity)
         }
-        .compositingGroup()
         .frame(width: size, height: size)
-        .widgetAccentable()
+        .transaction { $0.animation = nil }
 
         if isLive {
             Button(intent: TogglePlaybackIntent()) {
