@@ -5,6 +5,12 @@ import MediaPlayer
 extension AudioPlayerEngine {
     // MARK: - Now Playing
 
+    /// Re-publishes the current Now Playing metadata, artwork and playback position to iOS
+    /// (safe to call on app resume / background transitions so Control Center never goes stale).
+    public func refreshNowPlaying() {
+        publishNowPlaying()
+    }
+
     /// Publishes the current item, position and rate to the lock screen. Called on every change
     /// that the system can't extrapolate (item, play/pause, seek, rate) and every sample interval.
     func publishNowPlaying() {

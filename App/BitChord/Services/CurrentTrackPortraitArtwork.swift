@@ -129,9 +129,10 @@ actor PortraitArtworkAssetStore {
         return cache
     }()
 
-    init(root: URL = FileManager.default.temporaryDirectory
+    init(root: URL = (FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        ?? FileManager.default.temporaryDirectory)
         .appendingPathComponent("BitChordStillPortraits", isDirectory: true)) {
-        self.root = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        self.root = root
     }
 
     func artwork(for image: CGImage, itemID: String) async throws -> NowPlayingAnimatedArtwork {
@@ -176,13 +177,16 @@ actor PortraitArtworkAssetStore {
         guard !preparedRoot else { return }
         let fm = FileManager.default
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
-        let parent = root.deletingLastPathComponent()
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var mutableRoot = root
+        try? mutableRoot.setResourceValues(values)
         let cutoff = Date().addingTimeInterval(-7 * 24 * 60 * 60)
-        if let siblings = try? fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.contentModificationDateKey]) {
-            for sibling in siblings where sibling != root {
-                if let date = try? sibling.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+        if let files = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey]) {
+            for file in files where file.pathExtension.lowercased() == "mp4" {
+                if let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                    date < cutoff {
-                    try? fm.removeItem(at: sibling)
+                    try? fm.removeItem(at: file)
                 }
             }
         }

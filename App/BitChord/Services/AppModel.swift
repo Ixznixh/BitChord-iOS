@@ -602,6 +602,7 @@ final class AppModel {
     /// The app went to the background: write the restart snapshot now.
     func didEnterBackground() {
         player.flushPersistence()
+        if player.currentSong != nil { engine.refreshNowPlaying() }
     }
 
     // MARK: - Smart DJ (on-device, isolated from playback)
@@ -666,6 +667,7 @@ final class AppModel {
             canvasArtworkWarmer?.schedule(PlayerArtworkWarmer.neighbours(in: player.queueState))
         }
         if phase == .active {
+            if player.currentSong != nil { engine.refreshNowPlaying() }
             // Activation diagnostics. One cheap line per activation so a user's pasted log can answer:
             // which build, which kind of in-app page was on top (for example the sign-in web view),
             // whether the app published anything to the system, and where the audio is
