@@ -446,6 +446,10 @@ final class ReplayObserver: PlaybackEventObserver {
     /// One tick, with whatever the lookups have found about the track, and the artists it
     /// queued looked up in the background.
     private func sample(_ song: Song, durationMs: Int64) {
+        guard !PrivateListeningSession.shared.isCurrentlyActive else {
+            recorder.onStopped()
+            return
+        }
         recorder.onSample(enrichment.enriched(song), durationMs: durationMs)
         enrichment.drainArtistsIfNeeded()
     }

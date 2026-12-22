@@ -47,6 +47,26 @@ struct SettingsScreen: View {
         let groups = SettingsCatalog.groups(visibility: visibility, search: search)
         ScrollViewReader { proxy in
             List {
+                if search.isBlank {
+                    Section {
+                        NavigationLink {
+                            BitChordStudioScreen()
+                        } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("BitChord Studio & Smart DJ")
+                                        .font(.body.weight(.semibold))
+                                    Text("Music DNA, Private Listening, Smart DJ 3.0, EQ Studio & Backup")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: "sparkles")
+                                    .foregroundStyle(.mint)
+                            }
+                        }
+                    }
+                }
                 ForEach(groups) { group in
                     SettingsGroup(header: group.header) {
                         ForEach(Array(group.rows.enumerated()), id: \.element.id) { index, spec in

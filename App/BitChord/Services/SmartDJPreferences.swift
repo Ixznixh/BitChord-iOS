@@ -20,7 +20,7 @@ public enum SmartDJVoiceMode: String, CaseIterable, Codable, Hashable, Sendable 
     }
 }
 
-/// Lightweight, local-only preferences for Smart DJ v2 (never modifies Build 23's `AppSettings`).
+/// Lightweight, local-only preferences for Smart DJ 3.0 (never modifies Build 23's `AppSettings`).
 @MainActor
 @Observable
 final class SmartDJPreferences {
@@ -28,6 +28,10 @@ final class SmartDJPreferences {
 
     private static let voiceModeKey = "smart_dj_voice_mode_v2"
     private static let defaultVibeKey = "smart_dj_default_vibe_v2"
+    private static let selectedMixKey = "smart_dj_mix_v3"
+    private static let personalityKey = "smart_dj_personality_v3"
+    private static let frequencyKey = "smart_dj_frequency_v3"
+    private static let discoveryBalanceKey = "smart_dj_discovery_balance_v3"
 
     private let defaults: UserDefaults
 
@@ -39,19 +43,38 @@ final class SmartDJPreferences {
         didSet { defaults.set(defaultVibe.rawValue, forKey: Self.defaultVibeKey) }
     }
 
+    var selectedMix: SmartDJMix {
+        didSet { defaults.set(selectedMix.rawValue, forKey: Self.selectedMixKey) }
+    }
+
+    var personality: SmartDJPersonality {
+        didSet { defaults.set(personality.rawValue, forKey: Self.personalityKey) }
+    }
+
+    var announcementFrequency: SmartDJAnnouncementFrequency {
+        didSet { defaults.set(announcementFrequency.rawValue, forKey: Self.frequencyKey) }
+    }
+
+    /// 0.0 (Familiar favourites) … 1.0 (Fresh discovery).
+    var discoveryBalance: Double {
+        didSet {
+            let clamped = max(0, min(1, discoveryBalance))
+            if discoveryBalance != clamped { discoveryBalance = clamped; return }
+            defaults.set(clamped, forKey: Self.discoveryBalanceKey)
+        }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        if let raw = defaults.string(forKey: Self.voiceModeKey),
-           let parsed = SmartDJVoiceMode(rawValue: raw) {
-            voiceMode = parsed
+        voiceMode = defaults.string(forKey: Self.voiceModeKey).flatMap(SmartDJVoiceMode.init(rawValue:)) ?? .headphonesOrForeground
+        defaultVibe = defaults.string(forKey: Self.defaultVibeKey).flatMap(SmartDJVibe.init(rawValue:)) ?? .mix
+        selectedMix = defaults.string(forKey: Self.selectedMixKey).flatMap(SmartDJMix.init(rawValue:)) ?? SmartDJMix.suggested()
+        personality = defaults.string(forKey: Self.personalityKey).flatMap(SmartDJPersonality.init(rawValue:)) ?? .friendly
+        announcementFrequency = defaults.string(forKey: Self.frequencyKey).flatMap(SmartDJAnnouncementFrequency.init(rawValue:)) ?? .everyFewTracks
+        if defaults.object(forKey: Self.discoveryBalanceKey) != nil {
+            discoveryBalance = max(0, min(1, defaults.double(forKey: Self.discoveryBalanceKey)))
         } else {
-            voiceMode = .headphonesOrForeground
-        }
-        if let raw = defaults.string(forKey: Self.defaultVibeKey),
-           let parsed = SmartDJVibe(rawValue: raw) {
-            defaultVibe = parsed
-        } else {
-            defaultVibe = .mix
+            discoveryBalance = 0.45
         }
     }
 
