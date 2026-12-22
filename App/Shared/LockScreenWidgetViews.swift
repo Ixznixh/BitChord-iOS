@@ -40,7 +40,7 @@ struct LockInlineWidgetView: View {
     var body: some View {
         let face = WidgetFace(snapshot)
         Label(face.pillTitle, systemImage: face.hasTrack && face.isPlaying ? "play.fill" : "music.note")
-            .widgetURL(SharedConstants.openPlayerURL)
+            .widgetURL(SharedConstants.openAppURL)
     }
 }
 
@@ -59,7 +59,7 @@ struct LockCircularWidgetView: View {
                 .progressViewStyle(.circular)
                 .accessibilityHidden(true)
         }
-        .widgetURL(SharedConstants.openPlayerURL)
+        .widgetURL(SharedConstants.openAppURL)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(WidgetFace(snapshot).pillTitle)
     }
@@ -89,7 +89,7 @@ struct LockRectangularWidgetView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .widgetURL(SharedConstants.openPlayerURL)
+        .widgetURL(SharedConstants.openAppURL)
         .accessibilityElement(children: .combine)
     }
 }

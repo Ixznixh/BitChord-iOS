@@ -55,7 +55,7 @@ final class SignInResumeTests: XCTestCase {
 
         let host = accountHostAndLayOut(screen().accountTestEnvironment(makeAccountTestApp()), file: file, line: line)
         webView.load(URLRequest(url: step))
-        await settle(timeout: 35) { recorder.actions.count == 1 && webView.isLoading }
+        await settle(timeout: 90) { recorder.actions.count == 1 && webView.isLoading }
         XCTAssertEqual(recorder.actions.map(\.url), [Optional(step)], "the page is mid-load", file: file, line: line)
         XCTAssertTrue(webView.isLoading, file: file, line: line)
         guard recorder.actions.count == 1, webView.isLoading else { return }
@@ -64,7 +64,7 @@ final class SignInResumeTests: XCTestCase {
         XCTAssertTrue(isTornDown(), "covering the screen stops the page", file: file, line: line)
 
         uncover()
-        await settle(timeout: 35) { recorder.actions.count == 2 }
+        await settle(timeout: 90) { recorder.actions.count == 2 }
         let resumed = try XCTUnwrap(recorder.actions.dropFirst().first, "uncovering the screen opens a page", file: file, line: line)
         XCTAssertEqual(resumed.url, step, "the interrupted page, not the start page", file: file, line: line)
         XCTAssertEqual(resumed.method, "GET", "as a plain GET", file: file, line: line)

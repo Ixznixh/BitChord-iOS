@@ -555,6 +555,7 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     private var queueShapeTracker: ChangeTracker?
     private var backgroundObserver: NSObjectProtocol?
     private var terminationObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var reloadTask: Task<Void, Never>?
     private let playbackOwner: WidgetPlaybackOwner?
 
     init(player: PlayerController, defaults: UserDefaults? = NowPlayingSnapshot.sharedDefaults, reloadsWidgets: Bool = true) {
@@ -597,7 +598,7 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
             MainActor.assumeIsolated {
                 self?.write()
                 // A widget already drawn on the Home Screen should request a fresh entry.
-                self?.reload()
+                self?.reload(immediate: true)
             }
         }
         terminationObserver = NotificationCenter.default.addObserver(
@@ -693,7 +694,7 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
         snapshot.save(to: defaults)
         let changedVisibly = lastWritten.map { !$0.sameFace(as: snapshot) } ?? true
         lastWritten = snapshot
-        if changedVisibly { reload() }
+        if changedVisibly { reload(immediate: true) }
     }
 
     /// Seeds the widget from genuine `ReplayListeningStats` track history when the shared widget
@@ -800,9 +801,24 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
         }
     }
 
-    private func reload() {
+    private func reload(immediate: Bool = false) {
         guard reloadsWidgets else { return }
-        WidgetCenter.shared.reloadAllTimelines()
+        reloadTask?.cancel()
+        reloadTask = nil
+        if immediate {
+            WidgetCenter.shared.reloadAllTimelines()
+            return
+        }
+        let delay = PowerProfile.shared.widgetReloadDebounce
+        reloadTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: delay)
+            } catch {
+                return
+            }
+            guard let self, self.reloadsWidgets else { return }
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
 
     private func updateRecentItems(with snapshot: NowPlayingSnapshot) {

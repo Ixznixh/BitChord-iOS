@@ -40,7 +40,10 @@ enum SharedConstants {
     /// The app's own URL scheme (`CFBundleURLSchemes` in BitChord-Info.plist).
     static let urlScheme = "bitchord"
 
-    /// Opens the full player: the widget's tap target (Android's `PlayerDeepLink.EXTRA_OPEN_PLAYER`).
+    /// Opens the app without expanding the full Now Playing player (widget tap target).
+    static let openAppURL = URL(string: "bitchord://app")!
+
+    /// Opens the full player: `bitchord://player`.
     static let openPlayerURL = URL(string: "bitchord://player")!
 
     /// The class the app registers under this Objective-C name to serve the widget's buttons and

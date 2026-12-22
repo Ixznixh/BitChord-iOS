@@ -255,7 +255,7 @@ final class PlaybackDeck: TransitionDeck {
             }
         }
         player.insert(entry.playerItem, after: nil)
-        player.volume = storedVolume
+        player.volume = storedVolume * duckGain
         updateActionAtItemEnd()
         if wantsToPlay { startPlayer() }
     }
@@ -397,7 +397,7 @@ final class PlaybackDeck: TransitionDeck {
             // The queue player refused (the item failed while waiting): put it in by hand.
             player.removeAllItems()
             player.insert(next.playerItem, after: nil)
-            player.volume = storedVolume
+            player.volume = storedVolume * duckGain
         }
         updateActionAtItemEnd()
         if wantsToPlay { startPlayer() }
@@ -478,11 +478,21 @@ final class PlaybackDeck: TransitionDeck {
     /// already turned down. Re-applied whenever an item goes onto the player.
     private var storedVolume: Float = 1
 
+    /// Temporary commentary ducking multiplier (1.0 when idle / Smart DJ off). Kept separate from
+    /// `storedVolume` so CrossfadeController, AutoMix and sleep fades keep exact ownership of deck gain.
+    var duckGain: Float = 1 {
+        didSet {
+            let clamped = max(0.05, min(1, duckGain))
+            if duckGain != clamped { duckGain = clamped }
+            player.volume = storedVolume * duckGain
+        }
+    }
+
     var volume: Float {
         get { storedVolume }
         set {
             storedVolume = newValue
-            player.volume = newValue
+            player.volume = newValue * duckGain
         }
     }
 

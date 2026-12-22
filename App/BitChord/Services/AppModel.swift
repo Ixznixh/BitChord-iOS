@@ -68,6 +68,11 @@ final class AppModel {
     let searchHistory: SearchHistory
     let router: AppRouter
     let player: PlayerController
+    private(set) var smartDJPreparing = false
+    @ObservationIgnored private var smartDJPreparation: Task<Void, Never>?
+    @ObservationIgnored private lazy var smartDJVoice = SmartDJVoiceSpeaker { [weak engine] gain in
+        engine?.setCommentaryDucking(gain)
+    }
     @ObservationIgnored private(set) lazy var phoneConnect = PhoneConnectService(player: player)
     let accounts: YouTubeAccountManager
     let sourceRegistry: SourceRegistry
@@ -471,6 +476,11 @@ final class AppModel {
     func start() {
         guard !started else { return }
         started = true
+        queue.smartDJRatings = { [weak likeState = self.likeState] in likeState?.overrides ?? [:] }
+        queue.onSmartDJAnnouncement = { [weak self] message in self?.handleSmartDJAnnouncement(message) }
+        trackers.append(ChangeTracker.track({ [player] in player.playWhenReady }, initial: false) { [weak self] playing in
+            if !playing { self?.smartDJVoice.stop() }
+        })
         Self.atmosSetting.value = settings.dolbyAtmos
         trackers.append(ChangeTracker.track({ [settings] in settings.dolbyAtmos }) { on in Self.atmosSetting.value = on })
         if let audioCache { _ = audioCache.followLimit(of: settings) }
@@ -495,7 +505,8 @@ final class AppModel {
         let facts = replayFacts
         Task.detached { facts.load() }
         trackers.append(ChangeTracker.track({ [settings] in ReplayText.genresAvailable(settings: settings) }) { facts.genresEnabled = $0 })
-        // Lyrics load when the track changes, whether or not the player is open.
+        // Lyrics load when the track changes while visible; defer network lookups in background to save battery.
+        currentLyrics.shouldLoadInBackground = { [weak self] in self?.isInForeground ?? true }
         currentLyrics.follow(player: player, settings: settings)
         // The real lock screen uses a still portrait offer, not the song's Canvas video.
         if launch.integratesWithSystem && !launch.isUITest {
@@ -514,11 +525,17 @@ final class AppModel {
             }
             guard song.localUri == nil else { return }
             let (allowed, spotifyFirst) = await MainActor.run {
-                (
-                    self?.isInForeground == true && CanvasPolicy.isAllowed(
+                let net = netMonitor.status
+                let constrainedOrCellular = net.isConstrained || net.interface == .cellular || net.isExpensive
+                let powerAllowed = PowerProfile.shared.allowsSpeculativeVideoWarming(
+                    isInForeground: self?.isInForeground == true,
+                    isCellularOrConstrained: constrainedOrCellular
+                )
+                return (
+                    powerAllowed && CanvasPolicy.isAllowed(
                         animatedCanvas: appSettings.animatedCanvas,
                         canvasOverCellular: appSettings.canvasOverCellular,
-                        network: netMonitor.status
+                        network: net
                     ),
                     appSettings.prioritizeSpotifyCanvas
                 )
@@ -585,6 +602,59 @@ final class AppModel {
     /// The app went to the background: write the restart snapshot now.
     func didEnterBackground() {
         player.flushPersistence()
+        if player.currentSong != nil { engine.refreshNowPlaying() }
+    }
+
+    // MARK: - Smart DJ (on-device, isolated from playback)
+
+    func toggleSmartDJ() {
+        if smartDJPreparing {
+            smartDJPreparation?.cancel()
+            smartDJPreparation = nil
+            smartDJPreparing = false
+            return
+        }
+        if queue.smartDJEnabled {
+            queue.setSmartDJEnabled(false)
+            smartDJVoice.stop()
+            return
+        }
+        guard queue.smartDJAvailable else { return }
+        smartDJPreparing = true
+        let stats = replayStats
+        let likedOverrides = likeState.overrides
+        smartDJPreparation = Task { [weak self] in
+            let history = await Task.detached(priority: .utility) {
+                let month = stats.summary(for: .thisMonth).songs.map(\.song)
+                let allTime = stats.summary(for: .allTime).songs.map(\.song)
+                let combined = month.isEmpty ? allTime : (month + allTime)
+                var seen = Set<String>()
+                let deduped = combined.filter { seen.insert($0.videoId).inserted }
+                let liked = deduped.filter { likedOverrides[$0.videoId] == .like }
+                let others = deduped.filter { likedOverrides[$0.videoId] != .like }
+                return Array((liked + others).prefix(30))
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.smartDJPreparing = false
+            self.smartDJPreparation = nil
+            self.queue.setSmartDJEnabled(true, history: history)
+        }
+    }
+
+    private func handleSmartDJAnnouncement(_ message: String?) {
+        guard let message else {
+            smartDJVoice.stop()
+            return
+        }
+        guard launch.integratesWithSystem, !launch.isUITest,
+              player.playWhenReady, queue.smartDJEnabled, queue.smartDJVoiceEnabled else { return }
+        let mode = SmartDJPreferences.shared.voiceMode
+        guard mode.allowsSpeaking(
+            isInForeground: isInForeground,
+            hasHeadphonesOutput: SmartDJPreferences.hasHeadphonesOutput()
+        ) else { return }
+        let hint = queue.state.currentSong.map { SmartDJLanguageHint.detect(in: $0.title + " " + $0.artist) }
+        smartDJVoice.speak(message, languageHint: hint)
     }
 
     func scenePhaseChanged(_ phase: ScenePhase) {
@@ -593,9 +663,11 @@ final class AppModel {
         if wasInForeground != isInForeground {
             // Cancel obsolete speculative video work on lock, and resume full-quality warming
             // immediately on return. The regular queue/audio preloader is independent.
+            if isInForeground { currentLyrics.resumeIfDeferred() }
             canvasArtworkWarmer?.schedule(PlayerArtworkWarmer.neighbours(in: player.queueState))
         }
         if phase == .active {
+            if player.currentSong != nil { engine.refreshNowPlaying() }
             // Activation diagnostics. One cheap line per activation so a user's pasted log can answer:
             // which build, which kind of in-app page was on top (for example the sign-in web view),
             // whether the app published anything to the system, and where the audio is
