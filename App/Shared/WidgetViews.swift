@@ -182,16 +182,29 @@ struct WidgetCircularPlayButton: View {
 
     var body: some View {
         let isAccented = (forcedRenderingMode ?? renderingMode) == .accented
-        let circle = ZStack {
-            Circle()
-                .fill(Color.white.opacity(isLive ? (isAccented ? 0.90 : 1.0) : 0.45))
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.40, weight: .bold))
-                .foregroundStyle(isAccented ? Color.black.opacity(0.88) : Color.black)
-                .offset(x: symbol == "play.fill" ? 1.5 : 0)
-                .contentTransition(.identity)
+        let circle = Group {
+            if isAccented {
+                // Native SF Symbol vector cutout: crisp transparent play/pause glyph in Clear & Tinted
+                // modes with zero blendMode/compositingGroup flash or white-on-white override.
+                Image(systemName: symbol == "play.fill" ? "play.circle.fill" : "pause.circle.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size, height: size)
+                    .foregroundStyle(.white.opacity(isLive ? 0.92 : 0.45))
+                    .contentTransition(.identity)
+            } else {
+                ZStack {
+                    Circle()
+                        .fill(Color.white.opacity(isLive ? 1.0 : 0.45))
+                    Image(systemName: symbol)
+                        .font(.system(size: size * 0.40, weight: .bold))
+                        .foregroundStyle(Color.black)
+                        .offset(x: symbol == "play.fill" ? 1.5 : 0)
+                        .contentTransition(.identity)
+                }
+                .frame(width: size, height: size)
+            }
         }
-        .frame(width: size, height: size)
         .transaction { $0.animation = nil }
 
         if isLive {
