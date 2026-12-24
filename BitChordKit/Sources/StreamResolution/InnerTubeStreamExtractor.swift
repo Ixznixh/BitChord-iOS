@@ -132,13 +132,31 @@ actor InnerTubeStreamExtractor {
         var timeouts = 0
         var details: [String] = []
 
-        let queue = orderedProfiles(videoId: videoId, skip: skip, signedIn: authSession != nil)
+        var queue = orderedProfiles(videoId: videoId, skip: skip, signedIn: authSession != nil)
             .filter { onlyProfile == nil || $0.id == onlyProfile }
+        var appendedBenchedFallback = false
         var index = 0
+        func appendBenchedFallbackIfNeeded() {
+            // When every unbenched client failed without returning a stream (e.g. MWEB 400 +
+            // web_embedded no usable format), give benched clients one last chance instead of
+            // locking playback out for the remainder of benchDuration.
+            guard index == queue.count, !appendedBenchedFallback, onlyProfile == nil, permanent.isEmpty else { return }
+            appendedBenchedFallback = true
+            let alreadyTried = Set(queue.map(\.id))
+            let ruledOut = excludedClients(for: videoId).union(skip)
+            let fallback = catalog.filter {
+                !alreadyTried.contains($0.id) && !ruledOut.contains($0.id) && (!$0.usesPlayerScript || cipher != nil)
+            }
+            if !fallback.isEmpty {
+                streamLog.debug("healthy clients exhausted for \(videoId, privacy: .public); trying \(fallback.count) benched fallback(s)")
+                queue.append(contentsOf: fallback)
+            }
+        }
         while index < queue.count && !Task.isCancelled {
             let profile = queue[index]
             if profile.usesPlayerScript && cipher == nil {
                 index += 1
+                appendBenchedFallbackIfNeeded()
                 continue
             }
             let response: PlayerResponse
@@ -160,6 +178,7 @@ actor InnerTubeStreamExtractor {
                     if timeouts >= 2 { break }
                 }
                 index += 1
+                appendBenchedFallbackIfNeeded()
                 continue
             }
             answers += 1
@@ -204,6 +223,7 @@ actor InnerTubeStreamExtractor {
                 }
             }
             index += 1
+            appendBenchedFallbackIfNeeded()
         }
         return .exhausted(
             permanent: Self.verdict(permanent, answers: answers), offered: offered,
@@ -460,7 +480,12 @@ actor InnerTubeStreamExtractor {
     ) async -> StreamPoToken? {
         guard profile.usesPoToken, let poTokens, let visitorData else { return nil }
         do {
-            return try await poTokens.poToken(videoId: videoId, visitorData: visitorData)
+            let token = try await poTokens.poToken(videoId: videoId, visitorData: visitorData)
+            if token == nil {
+                streamLog.warning("PoToken provider returned nil for \(profile.id, privacy: .public)")
+                TrackLog.w(StreamResolver.logCategory, "YouTube: PoToken returned nil for \(profile.id) (proceeding without pot)", about: videoId)
+            }
+            return token
         } catch {
             // Walking on without a token beats blocking the whole play path on one.
             streamLog.warning("no PoToken for \(profile.id, privacy: .public): \(error.localizedDescription, privacy: .public)")

@@ -105,4 +105,82 @@ final class PlaybackQualityBadgeTests: XCTestCase {
         XCTAssertFalse(PlaybackQualityBadge.outputCaptionShines(stats: cd, output: usb, inParty: false), "a CD-quality stream is not hi-res")
         XCTAssertFalse(PlaybackQualityBadge.outputCaptionShines(stats: hiRes, output: usb, inParty: true), "a party's caption names the jam")
     }
+
+    func testOutputCaptionSuffixReflectsSpatialAudioAndMultichannelAtmos() {
+        let atmos = stats("audio/eac3", kbps: 768, rate: 48_000)
+        var airPodsSpatial = AudioOutputStatus.Snapshot()
+        airPodsSpatial.routeKind = .bluetooth
+        airPodsSpatial.systemSpatialAudioEnabled = true
+        var hdmiMulti = AudioOutputStatus.Snapshot()
+        hdmiMulti.routeKind = .hdmi
+        hdmiMulti.outputChannels = 6
+        hdmiMulti.maximumOutputChannels = 6
+        var hdmiCapableOnly = AudioOutputStatus.Snapshot()
+        hdmiCapableOnly.routeKind = .hdmi
+        hdmiCapableOnly.outputChannels = 2
+        hdmiCapableOnly.maximumOutputChannels = 6
+        var stereo = AudioOutputStatus.Snapshot()
+        stereo.routeKind = .wired
+        stereo.outputChannels = 2
+        stereo.maximumOutputChannels = 2
+
+        XCTAssertEqual(PlaybackQualityBadge.outputCaptionSuffix(stats: atmos, output: airPodsSpatial, inParty: false), "Spatial Audio")
+        XCTAssertEqual(PlaybackQualityBadge.outputCaptionSuffix(stats: atmos, output: hdmiMulti, inParty: false), "Multichannel")
+        XCTAssertNil(PlaybackQualityBadge.outputCaptionSuffix(stats: atmos, output: hdmiCapableOnly, inParty: false))
+        XCTAssertNil(PlaybackQualityBadge.outputCaptionSuffix(stats: atmos, output: stereo, inParty: false))
+        XCTAssertNil(PlaybackQualityBadge.outputCaptionSuffix(stats: atmos, output: airPodsSpatial, inParty: true))
+    }
+
+    func testAudioPipelineRouteBottleneckExplainsRealLimits() {
+        let hiRes = stats("audio/alac", kbps: 9216, rate: 192_000, depth: 24)
+        let atmos = stats("audio/eac3", kbps: 768, rate: 48_000)
+
+        var bluetooth = AudioOutputStatus.Snapshot()
+        bluetooth.routeKind = .bluetooth
+        bluetooth.hardwareSampleRateHz = 48_000
+        XCTAssertEqual(AudioPipeline.routeBottleneck(stats: hiRes, output: bluetooth), "Bluetooth re-encodes Hi-Res to lossy AAC")
+
+        var airPlay = AudioOutputStatus.Snapshot()
+        airPlay.routeKind = .airPlay
+        airPlay.hardwareSampleRateHz = 44_100
+        XCTAssertEqual(AudioPipeline.routeBottleneck(stats: hiRes, output: airPlay), "AirPlay caps output at 16-bit / 44.1 kHz ALAC")
+
+        var usb48 = AudioOutputStatus.Snapshot()
+        usb48.routeKind = .usb
+        usb48.hardwareSampleRateHz = 48_000
+        XCTAssertEqual(AudioPipeline.routeBottleneck(stats: hiRes, output: usb48), "Route caps at 48 kHz (source 192 kHz)")
+
+        var usb192 = AudioOutputStatus.Snapshot()
+        usb192.routeKind = .usb
+        usb192.hardwareSampleRateHz = 192_000
+        XCTAssertNil(AudioPipeline.routeBottleneck(stats: hiRes, output: usb192))
+
+        var stereoWired = AudioOutputStatus.Snapshot()
+        stereoWired.routeKind = .wired
+        stereoWired.outputChannels = 2
+        stereoWired.systemSpatialAudioEnabled = false
+        XCTAssertEqual(AudioPipeline.routeBottleneck(stats: atmos, output: stereoWired), "Dolby Atmos downmixed to stereo on this route")
+
+        var unknownChannels = AudioOutputStatus.Snapshot()
+        unknownChannels.routeKind = .wired
+        unknownChannels.systemSpatialAudioEnabled = false
+        XCTAssertNil(AudioPipeline.routeBottleneck(stats: atmos, output: unknownChannels))
+
+        var atmosCapMismatch = AudioOutputStatus.Snapshot()
+        atmosCapMismatch.routeKind = .hdmi
+        atmosCapMismatch.outputChannels = 6
+        atmosCapMismatch.hardwareSampleRateHz = 44_100
+        XCTAssertEqual(AudioPipeline.routeBottleneck(stats: atmos, output: atmosCapMismatch), "Route caps at 44.1 kHz (source 48 kHz)")
+
+        var atmosMatchingRate = AudioOutputStatus.Snapshot()
+        atmosMatchingRate.routeKind = .hdmi
+        atmosMatchingRate.outputChannels = 6
+        atmosMatchingRate.hardwareSampleRateHz = 48_000
+        XCTAssertNil(AudioPipeline.routeBottleneck(stats: atmos, output: atmosMatchingRate))
+
+        var spatialAirPods = AudioOutputStatus.Snapshot()
+        spatialAirPods.routeKind = .bluetooth
+        spatialAirPods.systemSpatialAudioEnabled = true
+        XCTAssertNil(AudioPipeline.routeBottleneck(stats: atmos, output: spatialAirPods))
+    }
 }

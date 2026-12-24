@@ -829,22 +829,36 @@ struct PlayerOutputCaption: View {
     let outputName: String
     var party: PlayerPartyBadge
     var shines: Bool
+    var spatialBadge: String? = nil
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Group {
-                if !party.inParty && shines {
-                    PlayerShimmerText(text: outputName, font: .caption2.weight(.semibold))
-                } else {
-                    Text(party.inParty ? party.jamName : outputName)
+                if party.inParty {
+                    Text(party.jamName)
                         .font(.caption2)
                         .foregroundStyle(.white.opacity(0.55))
+                } else {
+                    HStack(spacing: 4) {
+                        if shines {
+                            PlayerShimmerText(text: outputName, font: .caption2.weight(.semibold))
+                        } else {
+                            Text(outputName)
+                                .font(.caption2)
+                                .foregroundStyle(.white.opacity(0.55))
+                        }
+                        if let spatialBadge {
+                            Text("· \(spatialBadge)")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.75))
+                        }
+                    }
                 }
             }
             .lineLimit(1)
             .truncationMode(.tail)
-            .frame(maxWidth: 260)
+            .frame(maxWidth: 280)
             .frame(minHeight: 20)
         }
         .buttonStyle(.plain)

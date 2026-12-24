@@ -18,15 +18,19 @@ public enum AudioSessionEvent: Hashable, Sendable {
 
 /// The hardware sample rate to ask the audio session for.
 ///
-/// On a USB DAC the session's rate is the rate the DAC runs at, so asking for the track's own rate
-/// lets a 44.1 kHz or 96 kHz file reach the converter without being resampled to the session's
-/// 48 kHz — the iOS counterpart of the Android service pointing its output at the USB device.
-/// Every other route (the speaker, Bluetooth, AirPlay) resamples internally whatever is asked, so
-/// there the engine leaves the system's choice alone.
+/// On a USB or wired DAC route the session's rate is the rate the hardware runs at, so asking for
+/// the track's own rate lets a 44.1, 96, or 192 kHz file reach the converter without being resampled
+/// to the session's default 48 kHz. Every other route (speaker, Bluetooth, AirPlay) resamples
+/// internally whatever is asked, so there the engine leaves the system's choice alone.
 enum PreferredSampleRatePolicy {
+    static let maxPreferredRateHz: Double = 192_000
+
     static func preferredSampleRate(outputs: [AudioRouting.Kind], trackSampleRate: Double?) -> Double? {
-        guard outputs.contains(.usb), let rate = trackSampleRate, rate >= 8_000 else { return nil }
-        return rate
+        guard outputs.contains(where: { $0 == .usb || $0 == .wired }),
+              let rate = trackSampleRate,
+              rate.isFinite,
+              rate >= 8_000 else { return nil }
+        return min(rate, maxPreferredRateHz)
     }
 }
 

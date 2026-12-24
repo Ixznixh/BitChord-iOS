@@ -110,7 +110,7 @@ private struct StageView: View {
                             .foregroundStyle(.white.opacity(0.6))
                         Spacer(minLength: 12)
                         Text(row.value)
-                            .foregroundStyle(.white.opacity(0.92))
+                            .foregroundStyle(row.label == "Route Limit" ? Color.orange.opacity(0.92) : .white.opacity(0.92))
                             .multilineTextAlignment(.trailing)
                     }
                     .font(.subheadline)

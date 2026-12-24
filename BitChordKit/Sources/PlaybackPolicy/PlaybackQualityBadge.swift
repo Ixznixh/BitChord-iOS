@@ -99,4 +99,19 @@ public enum PlaybackQualityBadge: Hashable, Sendable {
     ) -> Bool {
         !inParty && stats?.isHiRes == true && output.routeCarriesHiRes
     }
+
+    /// Dynamic suffix for Now Playing's output caption when Apple's Spatial Audio (AirPods/Beats)
+    /// or a multichannel Dolby Atmos route is active. Returns nil during a party or standard stereo.
+    public static func outputCaptionSuffix(
+        stats: NerdStats.Snapshot?,
+        output: AudioOutputStatus.Snapshot,
+        inParty: Bool
+    ) -> String? {
+        guard !inParty else { return nil }
+        if output.systemSpatialAudioEnabled { return "Spatial Audio" }
+        if stats?.isDolbyAtmos == true && (output.outputChannels ?? 0) > 2 {
+            return "Multichannel"
+        }
+        return nil
+    }
 }
