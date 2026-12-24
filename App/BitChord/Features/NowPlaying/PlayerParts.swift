@@ -328,6 +328,7 @@ struct PlayerActions: View {
                 showSmartDJ: player.queue.smartDJAvailable,
                 reduceDynamicBlur: app.settings.reduceDynamicBlur
             )
+            let qualityStats = PlayerQuality.snapshot(player: player)
             PlayerOutputCaption(
                 outputName: PlayerOutputLabel.activeName(
                     of: output.outputs,
@@ -336,7 +337,12 @@ struct PlayerActions: View {
                 ),
                 party: model.party,
                 shines: PlaybackQualityBadge.outputCaptionShines(
-                    stats: PlayerQuality.snapshot(player: player),
+                    stats: qualityStats,
+                    output: output,
+                    inParty: model.party.inParty
+                ),
+                spatialBadge: PlaybackQualityBadge.outputCaptionSuffix(
+                    stats: qualityStats,
                     output: output,
                     inParty: model.party.inParty
                 ),

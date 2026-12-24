@@ -238,6 +238,8 @@ final class PreferredSampleRatePolicyTests: XCTestCase {
     func testAUSBRouteRunsAtTheTracksRate() {
         XCTAssertEqual(PreferredSampleRatePolicy.preferredSampleRate(outputs: [.usb], trackSampleRate: 96_000), 96_000)
         XCTAssertEqual(PreferredSampleRatePolicy.preferredSampleRate(outputs: [.usb], trackSampleRate: 44_100), 44_100)
+        XCTAssertEqual(PreferredSampleRatePolicy.preferredSampleRate(outputs: [.wired], trackSampleRate: 192_000), 192_000)
+        XCTAssertEqual(PreferredSampleRatePolicy.preferredSampleRate(outputs: [.wired], trackSampleRate: 384_000), 192_000)
     }
 
     func testOtherRoutesAreLeftToTheSystem() {

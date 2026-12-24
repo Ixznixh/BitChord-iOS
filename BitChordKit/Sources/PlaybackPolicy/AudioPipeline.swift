@@ -252,6 +252,9 @@ public struct AudioPipeline: Hashable, Sendable {
         if output.systemSpatialAudioEnabled {
             outputRows.append(Row("Spatial Audio", "On (system)"))
         }
+        if let bottleneck = routeBottleneck(stats: stats, output: output) {
+            outputRows.append(Row("Route Limit", bottleneck))
+        }
         let outputStage = Stage(kind: .outputDevice, rows: outputRows)
 
         return AudioPipeline(
@@ -271,6 +274,45 @@ public struct AudioPipeline: Hashable, Sendable {
         // Unreachable when the rates differ (that is an alteration above); kept explicit.
         guard sourceRateHz == renderRateHz, renderRateHz == routeRateHz else { return "No — converted downstream" }
         return "Yes (\(AudioOutputStatus.Snapshot.kilohertz(routeRateHz)) kHz end to end)"
+    }
+
+    /// Explains plainly when the current output route bottlenecks a Lossless, Hi-Res, or Dolby Atmos source.
+    /// Returns nil when the route carries the source cleanly or when source format is not yet measured.
+    public static func routeBottleneck(
+        stats: NerdStats.Snapshot?,
+        output: AudioOutputStatus.Snapshot
+    ) -> String? {
+        guard let stats else { return nil }
+        if stats.isDolbyAtmos {
+            let maxCh = output.maximumOutputChannels ?? 2
+            if maxCh <= 2 && !output.systemSpatialAudioEnabled {
+                return "Dolby Atmos downmixed to stereo on this route"
+            }
+            return nil
+        }
+        if stats.isLossless || stats.isHiRes {
+            switch output.routeKind {
+            case .bluetooth:
+                return stats.isHiRes
+                    ? "Bluetooth re-encodes Hi-Res to lossy AAC"
+                    : "Bluetooth re-encodes Lossless to lossy AAC"
+            case .airPlay:
+                if stats.isHiRes {
+                    return "AirPlay caps output at 16-bit / 44.1 kHz ALAC"
+                }
+            default:
+                break
+            }
+        }
+        if let sourceRate = stats.sampleRateHz,
+           let hardwareRate = output.hardwareSampleRateHz,
+           sourceRate > hardwareRate,
+           hardwareRate > 0 {
+            let srcKHz = AudioOutputStatus.Snapshot.kilohertz(sourceRate)
+            let hwKHz = AudioOutputStatus.Snapshot.kilohertz(hardwareRate)
+            return "Route caps at \(hwKHz) kHz (source \(srcKHz) kHz)"
+        }
+        return nil
     }
 
     /// Output Device's "System" row (Android's mixer row): the rate the route runs at, and the
