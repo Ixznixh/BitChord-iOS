@@ -354,6 +354,17 @@ final class ClientCatalogWalkTests: XCTestCase {
         XCTAssertEqual(stream.profileId, "visionos")
     }
 
+    /// When every unbenched fallback fails without a stream (e.g. HTTP 400 or no usable format),
+    /// benched clients are still tried so playback is not locked out for the bench window.
+    func testExhaustedHealthyClientsFallBackToBenchedClients() async throws {
+        let youtube = FakeYouTube()
+        youtube.answer("ANDROID_VR", StreamStubResponse(status: 400))
+        let extractor = youtube.extractor(catalog: [.visionOS, .androidVR])
+        for _ in 0..<3 { await extractor.noteProbe(profileId: "visionos", ok: false) }
+        let stream = try found(await extractor.extract(videoId: video, selection: .playback(maxKbps: .max), skip: []))
+        XCTAssertEqual(stream.profileId, "visionos")
+    }
+
     func testNoncesAreSixteenURLSafeCharacters() {
         let cpn = InnerTubeStreamExtractor.newCpn()
         XCTAssertEqual(cpn.count, 16)

@@ -21,6 +21,17 @@ final class StreamURLProbeTests: XCTestCase {
         XCTAssertEqual(StreamURLProbe.probeRange(for: gv(client: "ANDROID_VR")), 1_048_576...(1_048_576 + 524_288 - 1))
     }
 
+    func testHighBitrateFilesAreProbedPastTwoAndAHalfMegabytes() {
+        XCTAssertEqual(
+            StreamURLProbe.probeRange(for: gv(client: "WEB_REMIX", clen: 12_010_747)),
+            2_621_440...(2_621_440 + 1_048_576 - 1)
+        )
+        XCTAssertEqual(
+            StreamURLProbe.probeRange(for: gv(client: "TVHTML5_SIMPLY", clen: 6_750_163)),
+            2_621_440...(2_621_440 + 524_288 - 1)
+        )
+    }
+
     func testShortFilesAreProbedFromTheStartAndNotPastTheirEnd() {
         XCTAssertEqual(StreamURLProbe.probeRange(for: gv(clen: 500_000)), 0...499_999)
         // Just under the boundary plus the read size: still from the start.

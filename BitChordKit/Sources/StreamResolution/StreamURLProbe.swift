@@ -29,6 +29,10 @@ struct StreamURLProbe: Sendable {
 
     /// Where googlevideo stops authorising some clients' URLs (InnerTubeX: "CDN 403 after 1 MiB").
     static let authBoundaryBytes: Int64 = 1024 * 1024
+    /// High-bitrate / multichannel tracks (384 kbps AAC, itag 258/328) can pass a 1 MiB probe
+    /// and still 403 around 2.0–2.5 MiB (~40–50 s in).
+    static let highBitrateLengthThreshold: Int64 = 6_000_000
+    static let highBitrateAuthBoundaryBytes: Int64 = 2_621_440
     /// How much of the answer must actually arrive, to catch a stalled body.
     static let readBytes: Int64 = 16 * 1024
     static let refusalCodes: Set<Int> = [403, 404, 410]
@@ -37,7 +41,14 @@ struct StreamURLProbe: Sendable {
     /// and as wide as one real range request for this client.
     static func probeRange(for url: URL) -> ClosedRange<Int64> {
         let length = url.streamQueryValue("clen").flatMap { Int64($0) }
-        let start: Int64 = (length.map { $0 > authBoundaryBytes + readBytes } ?? false) ? authBoundaryBytes : 0
+        let start: Int64
+        if let length, length >= highBitrateLengthThreshold {
+            start = highBitrateAuthBoundaryBytes
+        } else if let length, length > authBoundaryBytes + readBytes {
+            start = authBoundaryBytes
+        } else {
+            start = 0
+        }
         let chunk = StreamPlayerClient.rangeBytes(for: url)
         let (sum, overflow) = start.addingReportingOverflow(chunk)
         let limit = overflow ? Int64.max : sum

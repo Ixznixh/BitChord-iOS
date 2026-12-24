@@ -164,7 +164,7 @@ public struct StreamClientProfile: Sendable, Hashable, Identifiable {
         endpointHost: "www.youtube.com",
         origin: "https://m.youtube.com",
         usesPlayerScript: true,
-        sendsAuth: true,
+        sendsAuth: false,
         usesPoToken: true
     )
 
