@@ -136,10 +136,27 @@ actor InnerTubeStreamExtractor {
             .filter { onlyProfile == nil || $0.id == onlyProfile }
         var appendedBenchedFallback = false
         var index = 0
+        func appendBenchedFallbackIfNeeded() {
+            // When every unbenched client failed without returning a stream (e.g. MWEB 400 +
+            // web_embedded no usable format), give benched clients one last chance instead of
+            // locking playback out for the remainder of benchDuration.
+            guard index == queue.count, !appendedBenchedFallback, onlyProfile == nil, permanent.isEmpty else { return }
+            appendedBenchedFallback = true
+            let alreadyTried = Set(queue.map(\.id))
+            let ruledOut = excludedClients(for: videoId).union(skip)
+            let fallback = catalog.filter {
+                !alreadyTried.contains($0.id) && !ruledOut.contains($0.id) && (!$0.usesPlayerScript || cipher != nil)
+            }
+            if !fallback.isEmpty {
+                streamLog.debug("healthy clients exhausted for \(videoId, privacy: .public); trying \(fallback.count) benched fallback(s)")
+                queue.append(contentsOf: fallback)
+            }
+        }
         while index < queue.count && !Task.isCancelled {
             let profile = queue[index]
             if profile.usesPlayerScript && cipher == nil {
                 index += 1
+                appendBenchedFallbackIfNeeded()
                 continue
             }
             let response: PlayerResponse
@@ -161,6 +178,7 @@ actor InnerTubeStreamExtractor {
                     if timeouts >= 2 { break }
                 }
                 index += 1
+                appendBenchedFallbackIfNeeded()
                 continue
             }
             answers += 1
@@ -205,21 +223,7 @@ actor InnerTubeStreamExtractor {
                 }
             }
             index += 1
-            // When every unbenched client failed without returning a stream (e.g. MWEB 400 +
-            // web_embedded no usable format), give benched clients one last chance instead of
-            // locking playback out for the remainder of benchDuration.
-            if index == queue.count, !appendedBenchedFallback, onlyProfile == nil, permanent.isEmpty {
-                appendedBenchedFallback = true
-                let alreadyTried = Set(queue.map(\.id))
-                let ruledOut = excludedClients(for: videoId).union(skip)
-                let fallback = catalog.filter {
-                    !alreadyTried.contains($0.id) && !ruledOut.contains($0.id) && (!$0.usesPlayerScript || cipher != nil)
-                }
-                if !fallback.isEmpty {
-                    streamLog.debug("healthy clients exhausted for \(videoId, privacy: .public); trying \(fallback.count) benched fallback(s)")
-                    queue.append(contentsOf: fallback)
-                }
-            }
+            appendBenchedFallbackIfNeeded()
         }
         return .exhausted(
             permanent: Self.verdict(permanent, answers: answers), offered: offered,
