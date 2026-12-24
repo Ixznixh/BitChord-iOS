@@ -109,7 +109,7 @@ public enum PlaybackQualityBadge: Hashable, Sendable {
     ) -> String? {
         guard !inParty else { return nil }
         if output.systemSpatialAudioEnabled { return "Spatial Audio" }
-        if stats?.isDolbyAtmos == true && (output.maximumOutputChannels ?? 0) > 2 {
+        if stats?.isDolbyAtmos == true && (output.outputChannels ?? 0) > 2 {
             return "Multichannel"
         }
         return nil

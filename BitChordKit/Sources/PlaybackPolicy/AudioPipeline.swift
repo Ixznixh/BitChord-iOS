@@ -284,11 +284,11 @@ public struct AudioPipeline: Hashable, Sendable {
     ) -> String? {
         guard let stats else { return nil }
         if stats.isDolbyAtmos {
-            let maxCh = output.maximumOutputChannels ?? 2
-            if maxCh <= 2 && !output.systemSpatialAudioEnabled {
+            if let channels = output.outputChannels,
+               channels <= 2,
+               !output.systemSpatialAudioEnabled {
                 return "Dolby Atmos downmixed to stereo on this route"
             }
-            return nil
         }
         if stats.isLossless || stats.isHiRes {
             switch output.routeKind {
