@@ -412,6 +412,9 @@ final class PlayerController {
     func move(from: Int, to: Int) -> QueueEditResult { refusalNotice(queue.moveInQueue(from: from, to: to)) }
 
     @discardableResult
+    func moveToPlayNext(from index: Int) -> QueueEditResult { refusalNotice(queue.moveToPlayNext(from: index)) }
+
+    @discardableResult
     func remove(at index: Int) -> QueueEditResult { refusalNotice(queue.removeFromQueue(at: index)) }
 
     @discardableResult
@@ -513,8 +516,17 @@ final class PlayerController {
 
     // MARK: - Sleep timer
 
+    func setSleepTimerFadeDuration(seconds: Int) {
+        let ms = Int64(max(seconds, 0)) * 1_000
+        queue.sleepTimer?.fadeDurationMs = ms
+        engine.sleepTimerFadeDurationMs = ms
+    }
+
     func startSleepTimer(minutes: Int) {
         queue.sleepTimer?.cancel()
+        if let ms = queue.sleepTimer?.fadeDurationMs {
+            engine.sleepTimerFadeDurationMs = ms
+        }
         engine.startSleepTimer(.minutes(minutes))
     }
 
@@ -995,7 +1007,8 @@ final class PlayerController {
     /// prefetch.
     private func prefetchUpcoming() {
         guard let cache = sources.cache else { return }
-        let songs = queue.state.currentSong != nil && engine.playWhenReady
+        let smartCacheAllows = !SmartCachePolicy.shared.wifiOnlySmartCache || sources.isUnmetered()
+        let songs = smartCacheAllows && queue.state.currentSong != nil && engine.playWhenReady
             ? Array(queue.state.upcoming.prefix(AudioStreamCache.queueDepth))
             : []
         let items = songs.isEmpty ? [] : sources.prefetchItems(for: songs)

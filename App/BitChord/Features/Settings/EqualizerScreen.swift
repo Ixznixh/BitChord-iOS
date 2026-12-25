@@ -1,6 +1,9 @@
 import AudioDSP
 import BitChordCore
+import PlaybackPolicy
+import PlaybackQueue
 import SwiftUI
+import UniformTypeIdentifiers
 
 // Ports ui/screens/EqualizerScreen.kt.
 //
@@ -14,9 +17,18 @@ import SwiftUI
 
 /// The app's own equaliser (`AppRoute.equalizer`, from Settings › Playback › Equalizer).
 struct EqualizerScreen: View {
+    @Environment(AppModel.self) private var app: AppModel?
     @Environment(AppSettings.self) private var settings
     @Environment(PlayerController.self) private var player
     @State private var pickingPreset = false
+    @State private var presetStore = CustomEqualizerPresetStore.shared
+    @State private var smartDJPrefs = SmartDJPreferences.shared
+    @State private var savingPreset = false
+    @State private var newPresetName = ""
+    @State private var portableExportDoc: PortableBackupFileDocument?
+    @State private var showPortableExporter = false
+    @State private var showPortableImporter = false
+    @State private var backupStatus: String?
 
     var body: some View {
         @Bindable var settings = settings
@@ -32,6 +44,8 @@ struct EqualizerScreen: View {
                 ))
                 .accessibilityIdentifier("equalizer.enabled")
             }
+
+            autoSwitchGroup
 
             // Off, the whole apparatus below reads as unavailable rather than merely idle: each
             // control is disabled itself, and the block is dimmed.
@@ -58,6 +72,8 @@ struct EqualizerScreen: View {
                     BalanceControl(balance: $settings.equalizerBalance)
                 }
 
+                perHeadphoneAndCustomSection
+
                 // A stream that never reaches the app's tap (Dolby Atmos passthrough, or a tap the
                 // system refused) has no samples for a filter to touch. Said plainly rather than
                 // left as a control that answers every touch and changes no sound.
@@ -73,11 +89,191 @@ struct EqualizerScreen: View {
             .allowsHitTesting(enabled)
             .opacity(enabled ? 1 : 0.38)
             .animation(.easeInOut(duration: 0.22), value: enabled)
+
+            portableBackupSection
         }
         .settingsGroupList()
         .navigationTitle(L10n.equalizer)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $pickingPreset) { presetSheet }
+        .alert("Save EQ Preset", isPresented: $savingPreset) {
+            TextField("Preset name (e.g. AirPods Pro)", text: $newPresetName)
+            Button(L10n.save) {
+                let gains: [Double]
+                if settings.equalizerMode == .dynamic {
+                    let curve = EqualizerCurve.tone(
+                        x: settings.equalizerToneX,
+                        y: settings.equalizerToneY,
+                        focused: settings.equalizerFocused
+                    )
+                    gains = EqualizerMath.bandsHz.map { Double(curve.responseDb(atHz: $0)) }
+                } else {
+                    gains = settings.equalizerBands.map { Double($0) }
+                }
+                if let saved = presetStore.save(name: newPresetName, bandGainsDb: gains, preampDb: 0) {
+                    Haptics.shared.play(.select)
+                    backupStatus = "Saved preset \"\(saved.name)\""
+                }
+                newPresetName = ""
+            }
+            Button(L10n.cancel, role: .cancel) { newPresetName = "" }
+        } message: {
+            Text("Saves your current 7-band curve locally so you can reuse it or assign it to a headphone.")
+        }
+        .fileExporter(
+            isPresented: $showPortableExporter,
+            document: portableExportDoc,
+            contentType: .json,
+            defaultFilename: "BitChord-EQ-SmartDJ-Backup.json"
+        ) { result in
+            switch result {
+            case .success:
+                backupStatus = "Exported EQ & Smart DJ backup."
+            case .failure(let error):
+                if (error as NSError).code != NSUserCancelledError {
+                    backupStatus = "Export failed: \(error.localizedDescription)"
+                }
+            }
+            portableExportDoc = nil
+        }
+        .fileImporter(isPresented: $showPortableImporter, allowedContentTypes: [.json]) { result in
+            switch result {
+            case .failure(let error):
+                if (error as NSError).code != NSUserCancelledError {
+                    backupStatus = "Restore failed: \(error.localizedDescription)"
+                }
+            case .success(let url):
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let data = try Data(contentsOf: url)
+                    let doc = try PortableBackupDocument.decode(from: data)
+                    guard Set(doc.customEQPresets.map(\.id)).count == doc.customEQPresets.count else {
+                        backupStatus = "Restore failed: backup contains duplicate preset IDs."
+                        return
+                    }
+                    presetStore.replaceAll(doc.customEQPresets)
+                    if let mappings = doc.deviceEQPresets {
+                        presetStore.replaceDeviceMappings(mappings)
+                    }
+                    smartDJPrefs.voiceMode = doc.smartDJVoiceMode
+                    smartDJPrefs.defaultVibe = doc.smartDJDefaultVibe
+                    if let mood = doc.smartDJMood {
+                        if let app, app.queue.smartDJEnabled {
+                            app.selectSmartDJMood(mood)
+                        } else {
+                            smartDJPrefs.selectedMood = mood
+                        }
+                    }
+                    backupStatus = "Restored \(doc.customEQPresets.count) preset(s)."
+                } catch {
+                    backupStatus = "Restore failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    // MARK: Per-headphone auto-switch & custom presets
+
+    private var autoSwitchGroup: some View {
+        @Bindable var presetStore = presetStore
+        let deviceName = AudioOutputStatus.shared.current.deviceName
+        return SettingsGroup(footer: "Automatically switches to your assigned EQ preset when \(deviceName) connects.") {
+            SettingsToggleRow(symbol: "headphones", title: "Auto-switch per headphone", isOn: $presetStore.autoSwitchEnabled)
+        }
+    }
+
+    @ViewBuilder
+    private var perHeadphoneAndCustomSection: some View {
+        let output = AudioOutputStatus.shared.current
+        let deviceID = output.activeDeviceId
+        let deviceName = output.deviceName
+
+        SettingsGroup(header: "Headphone Presets") {
+            SettingsRow(symbol: "plus.circle", title: "Save current curve as preset") {
+                newPresetName = ""
+                savingPreset = true
+            }
+
+            if let deviceID, !deviceID.isEmpty, !presetStore.presets.isEmpty {
+                let assigned = presetStore.preset(forDeviceID: deviceID)
+                Menu {
+                    Button("None") {
+                        presetStore.assign(presetID: nil, toDeviceID: deviceID)
+                    }
+                    ForEach(presetStore.presets) { preset in
+                        Button(preset.name) {
+                            Haptics.shared.play(.select)
+                            presetStore.assign(presetID: preset.id, toDeviceID: deviceID)
+                            settings.equalizerMode = .manual
+                            settings.equalizerBands = CustomEqualizerPresetStore.sevenBandFloats(from: preset.bandGainsDb)
+                        }
+                    }
+                } label: {
+                    SettingsRow(symbol: "link", title: "Assign to \(deviceName)", value: assigned?.name ?? "None")
+                }
+                .buttonStyle(.plain)
+            }
+
+            ForEach(HeadphoneTuningProfile.allCases) { profile in
+                Button {
+                    Haptics.shared.play(.select)
+                    settings.equalizerMode = .manual
+                    settings.equalizerBands = CustomEqualizerPresetStore.sevenBandFloats(from: profile.bandGainsDb)
+                } label: {
+                    SettingsRow(symbol: "waveform.path.ecg", title: profile.rawValue, subtitle: "Calibrated tuning curve")
+                }
+                .buttonStyle(.plain)
+            }
+
+            ForEach(presetStore.presets) { preset in
+                HStack {
+                    Button {
+                        Haptics.shared.play(.select)
+                        settings.equalizerMode = .manual
+                        settings.equalizerBands = CustomEqualizerPresetStore.sevenBandFloats(from: preset.bandGainsDb)
+                    } label: {
+                        SettingsRow(symbol: "slider.horizontal.3", title: preset.name, subtitle: "Saved preset")
+                    }
+                    .buttonStyle(.plain)
+                    Button(role: .destructive) {
+                        presetStore.delete(id: preset.id)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 32, height: 32)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    // MARK: Portable backup (EQ + Smart DJ)
+
+    @ViewBuilder
+    private var portableBackupSection: some View {
+        SettingsGroup(header: "EQ & Smart DJ Backup", footer: backupStatus ?? "Export or restore custom EQ presets, headphone mappings, and Smart DJ preferences as a JSON file.") {
+            SettingsRow(symbol: "square.and.arrow.up", title: "Export EQ & Smart DJ backup") {
+                do {
+                    let doc = PortableBackupDocument(
+                        customEQPresets: presetStore.presets,
+                        smartDJVoiceMode: smartDJPrefs.voiceMode,
+                        smartDJDefaultVibe: smartDJPrefs.defaultVibe,
+                        deviceEQPresets: presetStore.devicePresetMap,
+                        smartDJMood: smartDJPrefs.selectedMood
+                    )
+                    portableExportDoc = PortableBackupFileDocument(data: try doc.encodedJSON())
+                    showPortableExporter = true
+                } catch {
+                    backupStatus = "Export failed: \(error.localizedDescription)"
+                }
+            }
+            SettingsRow(symbol: "square.and.arrow.down", title: "Import EQ & Smart DJ backup") {
+                showPortableImporter = true
+            }
+        }
     }
 
     // MARK: Dynamic

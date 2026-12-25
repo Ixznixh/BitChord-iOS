@@ -2,6 +2,56 @@ import BitChordCore
 import Playback
 import PlaybackPolicy
 import SwiftUI
+import UIKit
+
+/// Pure, testable formatter for exporting live Audio Pipeline diagnostics (contains no tokens or secrets).
+enum AudioPipelineDiagnostics {
+    static func format(
+        pipeline: AudioPipeline,
+        output: AudioOutputStatus.Snapshot? = nil,
+        stats: NerdStats.Snapshot? = nil,
+        appVersion: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0",
+        build: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?",
+        osVersion: String = UIDevice.current.systemVersion
+    ) -> String {
+        var lines: [String] = [
+            "BitChord \(appVersion) (\(build)) · iOS \(osVersion)",
+            "Bit-exact: \(pipeline.bitExactVerdict)",
+        ]
+        if let output {
+            lines.append("Route: \(output.deviceName) (\(output.routeKind.routeName))")
+            if let hw = output.hardwareSampleRateHz {
+                lines.append("Hardware Rate: \(hw) Hz")
+            }
+            if let ch = output.outputChannels {
+                let cap = output.maximumOutputChannels.map { " (max \($0))" } ?? ""
+                lines.append("Output Channels: \(ch)\(cap)")
+            }
+            lines.append("System Spatial Audio: \(output.systemSpatialAudioEnabled ? "On" : "Off")")
+        }
+        if let stats {
+            let codec = stats.mimeType ?? "unknown"
+            let kbps = stats.bitrateKbps.map { "\($0) kbps" } ?? "n/a"
+            let rate = stats.sampleRateHz.map { "\($0) Hz" } ?? "n/a"
+            let src = stats.sourceName ?? "n/a"
+            lines.append("Source: \(src) · \(codec) · \(kbps) · \(rate)")
+            if stats.isDolbyAtmos { lines.append("Format Flag: Dolby Atmos") }
+            else if stats.isHiRes { lines.append("Format Flag: Hi-Res Lossless") }
+            else if stats.isLossless { lines.append("Format Flag: Lossless") }
+        }
+        if let output, let bottleneck = AudioPipeline.routeBottleneck(stats: stats, output: output) {
+            lines.append("Route Limit: \(bottleneck)")
+        }
+        for stage in pipeline.stages {
+            lines.append("")
+            lines.append("[\(stage.kind.playerTitle)]")
+            for row in stage.rows {
+                lines.append("  \(row.label): \(row.value)")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+}
 
 /// The audio pipeline, stage by stage: Track Info → Decoder → Resampler → DSP → Output Device
 /// (ports ui/components/AudioPipelineDialog.kt).
@@ -17,8 +67,28 @@ struct AudioPipelineSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(PlayerController.self) private var player: PlayerController?
+    @Environment(AppSettings.self) private var settings: AppSettings?
+    @State private var copied = false
+
+    private var diagnosticsText: String {
+        // Capture stats, output, and pipeline from one consistent instant so Copy/Share never
+        // mixes an earlier pipeline verdict with newer route or codec stats.
+        if let player, let settings {
+            let liveStats = PlayerQuality.snapshot(player: player)
+            let liveOutput = AudioOutputStatus.shared.current
+            let livePipeline = AudioPipeline.build(
+                stats: liveStats,
+                output: liveOutput,
+                dsp: PlayerPipelineWording.dspSettings(settings, signalPath: player.signalPath)
+            )
+            return AudioPipelineDiagnostics.format(pipeline: livePipeline, output: liveOutput, stats: liveStats)
+        }
+        return AudioPipelineDiagnostics.format(pipeline: pipeline)
+    }
 
     var body: some View {
+        let report = diagnosticsText
         VStack(spacing: 0) {
             VStack(spacing: 4) {
                 Text(L10n.audioPipeline)
@@ -49,17 +119,48 @@ struct AudioPipelineSheet: View {
                 .padding(.vertical, 16)
             }
             Divider().overlay(Color.white.opacity(0.12))
-            Button {
-                dismiss()
-            } label: {
-                Text(L10n.done)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .contentShape(Rectangle())
+            HStack(spacing: 0) {
+                Button {
+                    Haptics.shared.play(.select)
+                    UIPasteboard.general.string = report
+                    copied = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(2))
+                        copied = false
+                    }
+                } label: {
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(minWidth: 88, minHeight: 52)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("pipeline.copy")
+                Divider().frame(height: 24).overlay(Color.white.opacity(0.14))
+                ShareLink(item: report) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(minWidth: 52, minHeight: 52)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.share)
+                .accessibilityIdentifier("pipeline.share")
+                Divider().frame(height: 24).overlay(Color.white.opacity(0.14))
+                Button {
+                    dismiss()
+                } label: {
+                    Text(L10n.done)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("pipeline.done")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("pipeline.done")
         }
         .accessibilityIdentifier(pipeline.isSignalAltered ? "nowPlaying.pipelineSheet.altered" : "nowPlaying.pipelineSheet")
     }

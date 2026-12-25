@@ -15,6 +15,7 @@ import SwiftUI
 /// Drawn in white over the player's backdrop, and scrolls back to the top on a track change.
 struct QueuePanel: View {
     @Environment(PlayerController.self) private var player
+    @Environment(AppModel.self) private var app: AppModel?
     @State private var hasScrolledOnce = false
     @State private var undoSnapshot: PlaybackQueueController.UndoSnapshot?
     @State private var undoDismissTask: Task<Void, Never>?
@@ -33,6 +34,10 @@ struct QueuePanel: View {
                 if sections.canClearUserQueue {
                     ClearQueueButton(locked: locked, font: .headline) { clear() }
                 }
+            }
+            if !locked {
+                QueueQuickControlsStrip(app: app, settings: player.settings)
+                    .padding(.vertical, 4)
             }
             ScrollViewReader { proxy in
                 List {
@@ -153,6 +158,25 @@ struct QueuePanel: View {
         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
             QueueRowView(row: row, isCurrent: false, locked: locked, onJump: { jump(row) }, onRemove: { remove(row) })
                 .moveDisabled(locked)
+                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                    if !locked {
+                        Button {
+                            playNextRow(row)
+                        } label: {
+                            Label(L10n.playNext, systemImage: "text.line.first.and.arrowtriangle.forward")
+                        }
+                        .tint(.white.opacity(0.28))
+                    }
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    if !locked {
+                        Button(role: .destructive) {
+                            remove(row)
+                        } label: {
+                            Label(L10n.removeFromQueue, systemImage: "trash")
+                        }
+                    }
+                }
                 .prefetchingCovers(after: index, in: rows) { [$0.song.thumbnailUrl] }
         }
         .onMove { offsets, destination in
@@ -161,6 +185,15 @@ struct QueuePanel: View {
     }
 
     // MARK: Actions
+
+    private func playNextRow(_ row: QueueRow) {
+        Haptics.shared.play(.select)
+        let snapshot = player.captureQueueUndoSnapshot()
+        let result = withAnimation(.easeOut(duration: 0.2)) {
+            player.moveToPlayNext(from: row.timelineIndex)
+        }
+        if result == .done { presentUndo(snapshot) }
+    }
 
     private func jump(_ row: QueueRow) {
         Haptics.shared.play(.tap)
@@ -376,6 +409,59 @@ private struct FadingEdges: View {
             LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 28)
             Color.black
             LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 28)
+        }
+    }
+}
+
+/// Compact Smart DJ v3 mood chips (when Smart DJ is active) and one-tap Transition Preset selector.
+private struct QueueQuickControlsStrip: View {
+    let app: AppModel?
+    let settings: AppSettings
+
+    var body: some View {
+        let activeTransition = TransitionPreset.current(settings: settings)
+        let smartDJOn = app?.queue.smartDJEnabled == true
+        let activeMood = SmartDJPreferences.shared.selectedMood
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if smartDJOn, let app {
+                    ForEach(SmartDJMood.allCases) { mood in
+                        let selected = activeMood == mood
+                        Button {
+                            Haptics.shared.play(.select)
+                            app.selectSmartDJMood(mood)
+                        } label: {
+                            Label(mood.rawValue, systemImage: mood.symbol)
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .foregroundStyle(selected ? .black : .white.opacity(0.9))
+                                .background(Capsule().fill(selected ? .white : .white.opacity(0.14)))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("queue.smartDJMood.\(mood.rawValue)")
+                    }
+                    Divider().frame(height: 18).overlay(.white.opacity(0.25))
+                }
+                ForEach(TransitionPreset.allCases) { preset in
+                    let selected = activeTransition == preset
+                    Button {
+                        Haptics.shared.play(.select)
+                        preset.apply(to: settings)
+                    } label: {
+                        Label(preset.rawValue, systemImage: preset.symbol)
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .foregroundStyle(selected ? .black : .white.opacity(0.8))
+                            .background(Capsule().fill(selected ? .white.opacity(0.92) : .white.opacity(0.1)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("queue.transition.\(preset.rawValue)")
+                }
+            }
         }
     }
 }

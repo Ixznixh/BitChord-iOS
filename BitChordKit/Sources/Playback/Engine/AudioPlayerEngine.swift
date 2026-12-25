@@ -1,6 +1,7 @@
 import AVFoundation
 import BitChordCore
 import Observation
+import PlaybackQueue
 
 /// The playback engine: AVFoundation in place of the Android service's ExoPlayer pair.
 ///
@@ -529,9 +530,25 @@ public final class AudioPlayerEngine {
 
     // MARK: - Sleep timer
 
+    /// Configured fade-out window before a timed sleep timer pauses, in milliseconds (`0` disables fade).
+    public var sleepTimerFadeDurationMs: Int64 = SleepTimer.fadeOutDurationMs {
+        didSet {
+            let clamped = max(0, sleepTimerFadeDurationMs)
+            if sleepTimerFadeDurationMs != clamped {
+                sleepTimerFadeDurationMs = clamped
+                return
+            }
+            applySleepFade(at: clock.now)
+            if let deadline = sleepTimer?.deadline {
+                scheduleSleep(at: deadline)
+            }
+        }
+    }
+
     public func startSleepTimer(_ request: SleepTimerRequest) {
         sleepTask?.cancel()
         sleepTask = nil
+        resetSleepFade()
         switch request {
         case .minutes(let minutes):
             sleepTimer = SleepTimerState(presetMinutes: minutes, deadline: clock.now + TimeInterval(minutes) * 60)
@@ -548,6 +565,7 @@ public final class AudioPlayerEngine {
         sleepTask?.cancel()
         sleepTask = nil
         sleepTimer = nil
+        resetSleepFade()
         updateAdvancePolicy()
         crossfade.onSleepTimerCleared()
     }
@@ -558,15 +576,53 @@ public final class AudioPlayerEngine {
         sleepTimer?.remaining(at: clock.now)
     }
 
+    private func resetSleepFade() {
+        active.sleepFadeGain = 1
+        standby.sleepFadeGain = 1
+    }
+
+    private func applySleepFade(at now: TimeInterval) {
+        guard let deadline = sleepTimer?.deadline else {
+            resetSleepFade()
+            return
+        }
+        let fadeMs = sleepTimerFadeDurationMs
+        let remainingMs = Int64(max((deadline - now) * 1_000, 0).rounded())
+        let gain = SleepTimer.calculateFadeVolume(
+            remainingMs: remainingMs,
+            fadeDurationMs: fadeMs,
+            fadeEnabled: fadeMs > 0
+        )
+        active.sleepFadeGain = gain
+        standby.sleepFadeGain = gain
+    }
+
     private func scheduleSleep(at deadline: TimeInterval) {
+        sleepTask?.cancel()
         let clock = self.clock
         sleepTask = Task { [weak self] in
-            let wait = deadline - clock.now
-            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-            guard !Task.isCancelled, let self, self.sleepTimer?.deadline == deadline else { return }
-            PlaybackLog.info("sleep timer ran out; pausing", about: self.currentItem?.trackID)
-            self.pause()
-            self.cancelSleepTimer()
+            while !Task.isCancelled {
+                guard let self, self.sleepTimer?.deadline == deadline else { return }
+                let now = clock.now
+                let remaining = deadline - now
+                if remaining <= 0 {
+                    PlaybackLog.info("sleep timer ran out; pausing", about: self.currentItem?.trackID)
+                    self.pause()
+                    self.cancelSleepTimer()
+                    return
+                }
+                let fadeSeconds = TimeInterval(self.sleepTimerFadeDurationMs) / 1_000
+                self.applySleepFade(at: now)
+                let step: TimeInterval
+                if fadeSeconds > 0 && remaining <= fadeSeconds {
+                    step = min(remaining, 0.2)
+                } else if fadeSeconds > 0 {
+                    step = remaining - fadeSeconds
+                } else {
+                    step = remaining
+                }
+                try? await Task.sleep(for: .seconds(max(step, 0.02)))
+            }
         }
     }
 

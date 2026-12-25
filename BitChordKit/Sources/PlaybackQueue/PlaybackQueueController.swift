@@ -475,6 +475,30 @@ public final class PlaybackQueueController {
         return .done
     }
 
+    /// Relocates an upcoming row (from user queue, context/album, or AutoPlay) directly after
+    /// the playing track without creating a duplicate.
+    public func moveToPlayNext(from index: Int) -> QueueEditResult {
+        guard !controlsLocked else { return .refusedByHost }
+        let target = state.currentIndex + 1
+        guard state.songs.indices.contains(state.currentIndex),
+              state.songs.indices.contains(index),
+              index >= target else { return .ignored }
+        onLocalIntent?()
+        var songs = state.songs
+        let currentIdentity = songs[state.currentIndex].shuffleIdentity
+        let movedIdentity = songs[index].shuffleIdentity
+        let moved = songs.remove(at: index).asQueueEntry(.userQueue)
+        songs.insert(moved, at: target)
+        if index > target, !shuffleOriginal.isEmpty {
+            shuffleOriginal.removeAll { $0 == movedIdentity }
+            if let anchor = shuffleOriginal.firstIndex(of: currentIdentity) {
+                shuffleOriginal.insert(movedIdentity, at: anchor + 1)
+            }
+        }
+        commit(songs, currentIndex: state.currentIndex)
+        return .done
+    }
+
     /// Snapshot of queue songs and active index for UI undo.
     public struct UndoSnapshot: Equatable, Sendable {
         public let songs: [Song]

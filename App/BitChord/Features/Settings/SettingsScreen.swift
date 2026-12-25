@@ -1,3 +1,4 @@
+import AudioCache
 import BitChordCore
 import Lyrics
 import Replay
@@ -41,6 +42,11 @@ struct SettingsScreen: View {
     @State private var exportMonths = 0
     @State private var showExporter = false
     @State private var showImporter = false
+    @State private var smartCache = SmartCachePolicy.shared
+    @State private var artworkCacheBytes: Int64 = 0
+    @State private var audioCacheBytes: Int64 = 0
+    @State private var artworkScanGeneration = 0
+    @State private var audioScanGeneration = 0
 
     var body: some View {
         let search = SettingsSearch(query)
@@ -76,6 +82,7 @@ struct SettingsScreen: View {
                 // The version line is the page's colophon, not a setting: it goes when the list is
                 // narrowed to a few rows.
                 if search.isBlank {
+                    smartCacheSection
                     Section {
                         SettingsColophon()
                             .padding(.top, 8)
@@ -98,6 +105,8 @@ struct SettingsScreen: View {
         .navigationBarTitleDisplayMode(.large)
         .navigationDestination(isPresented: $openingSpotifyCanvas) { SpotifyCanvasSetupScreen() }
         .task {
+            await refreshArtworkCacheSize()
+            await refreshAudioCacheSize()
             for await status in app.network.statusUpdates() {
                 metered = status.isMetered
             }
@@ -123,6 +132,7 @@ struct SettingsScreen: View {
             Button(L10n.clear, role: .destructive) {
                 Task {
                     await SettingsStorage.clearSongCache(app.audioCache)
+                    await refreshAudioCacheSize()
                     player.notice = QueueNotice(message: L10n.songCacheCleared, symbol: "trash")
                 }
             }
@@ -163,6 +173,46 @@ struct SettingsScreen: View {
         SettingsBackup(settings: settings, stats: app.replayStats, searchHistory: app.searchHistory)
     }
 
+    private func refreshArtworkCacheSize() async {
+        artworkScanGeneration &+= 1
+        let generation = artworkScanGeneration
+        let dir = ArtworkImageCache.defaultDirectory
+        let bytes = await Task.detached(priority: .utility) {
+            SmartCachePolicy.directorySize(at: dir)
+        }.value
+        guard generation == artworkScanGeneration else { return }
+        artworkCacheBytes = bytes
+    }
+
+    private func refreshAudioCacheSize() async {
+        audioScanGeneration &+= 1
+        let generation = audioScanGeneration
+        let dir = AudioStreamCache.Configuration.standard().directory
+        let bytes = await Task.detached(priority: .utility) {
+            SmartCachePolicy.directorySize(at: dir)
+        }.value
+        guard generation == audioScanGeneration else { return }
+        audioCacheBytes = bytes
+    }
+
+    @ViewBuilder
+    private var smartCacheSection: some View {
+        let conserve = PowerProfile.shared.shouldConserveBattery
+        SettingsGroup(header: "Cache Usage",
+                      footer: conserve ? "Battery saver or thermal limit is active — background caching is paused." : "Disk space currently used by cached audio and artwork.") {
+            SettingsRow(symbol: "waveform.circle", title: "Audio cache (on disk)") {
+                Text(SmartCachePolicy.formatBytes(audioCacheBytes))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            SettingsRow(symbol: "photo.circle", title: "Artwork cache (on disk)") {
+                Text(SmartCachePolicy.formatBytes(artworkCacheBytes))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        }
+    }
+
     private static func read(_ url: URL) throws -> Data {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -174,6 +224,7 @@ struct SettingsScreen: View {
     @ViewBuilder
     private func rowView(_ id: SettingsRowID) -> some View {
         @Bindable var settings = settings
+        @Bindable var smartCache = smartCache
         switch id {
         case .account:
             let account = app.accounts.account
@@ -361,6 +412,10 @@ struct SettingsScreen: View {
                                                    set: { settings.audioCacheLimitBytes = SongCacheLimit.bytes(ofMegabytes: Int($0.rounded())) }),
                               range: Double(SongCacheLimit.minMB)...Double(SongCacheLimit.unlimitedStopMB),
                               step: Double(SongCacheLimit.stepMB))
+        case .smartCacheWifiOnly:
+            SettingsToggleRow(symbol: "wifi.circle", title: "Wi-Fi-only smart caching",
+                              subtitle: PowerProfile.shared.shouldConserveBattery ? "Paused while conserving battery" : "Caches liked and recent tracks on Wi-Fi",
+                              isOn: $smartCache.wifiOnlySmartCache)
         case .clearSongCache:
             SettingsRow(symbol: "trash", title: L10n.clearSongCache, subtitle: L10n.clearSongCacheSubtitle) {
                 confirmClearSongCache = true
@@ -369,6 +424,7 @@ struct SettingsScreen: View {
             SettingsRow(symbol: "trash", title: L10n.clearImageCache, subtitle: L10n.clearImageCacheSubtitle) {
                 Task {
                     await SettingsStorage.clearImageCache(ArtworkImageCache.shared)
+                    await refreshArtworkCacheSize()
                     player.notice = QueueNotice(message: L10n.imageCacheCleared, symbol: "trash")
                 }
             }

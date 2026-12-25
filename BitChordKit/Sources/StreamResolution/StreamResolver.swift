@@ -20,6 +20,8 @@ public actor StreamResolver {
         /// The playback ceiling in force right now, read at the start of each resolve
         /// (Android: `AppSettings.effectiveAudioQuality.maxKbps`).
         public var playbackCeilingKbps: @Sendable () -> Int = { Int.max }
+        /// When true, prefers real Dolby Atmos / E-AC-3 / multichannel formats before stereo AAC.
+        public var preferDolby: @Sendable () -> Bool = { false }
         /// `hl` for requests (Android: `Innertube.currentLanguage`).
         public var language: @Sendable () -> String = { "en" }
         /// Whether the signed-in account has YouTube Premium audio enabled.
@@ -62,15 +64,20 @@ public actor StreamResolver {
         let at: Date
     }
 
-    /// Stream URLs already resolved, by videoId — and, since only probed URLs are stored,
-    /// already known good rather than merely recent.
-    private var recent: [String: Remembered] = [:]
+    private struct ResolveKey: Hashable, Sendable {
+        let videoId: String
+        let preferDolby: Bool
+    }
+
+    /// Stream URLs already resolved, keyed by videoId and Dolby preference — and, since only
+    /// probed URLs are stored, already known good rather than merely recent.
+    private var recent: [ResolveKey: Remembered] = [:]
     /// Tracks that failed for a reason retrying cannot fix, and since when. This is what turns a
     /// track stuck in BUFFERING while every retry layer re-walks the catalog back into a failure
     /// that happens once.
     private var unplayable: [String: Verdict] = [:]
-    /// One walk per videoId at a time.
-    private var inFlight: [String: SharedWalk<ResolvedYouTubeStream>] = [:]
+    /// One walk per videoId + Dolby preference at a time.
+    private var inFlight: [ResolveKey: SharedWalk<ResolvedYouTubeStream>] = [:]
     private var sessionGeneration = 0
     private var lastNetworkKey: String?
 
@@ -108,8 +115,9 @@ public actor StreamResolver {
         )
         Task { [weak self] in
             await networkBlock.setRecoveryProbe { [weak self] videoId in
-                guard YouTubeVideoId.isValid(videoId) else { return }
-                _ = try? await self?.coalescedResolve(videoId)
+                guard YouTubeVideoId.isValid(videoId), let self else { return }
+                let key = ResolveKey(videoId: videoId, preferDolby: self.configuration.preferDolby())
+                _ = try? await self.coalescedResolve(key)
             }
         }
     }
@@ -154,13 +162,14 @@ public actor StreamResolver {
             }
         }
         await networkBlock.setRecoveryVideoId(videoId)
-        if let cached = freshRemembered(videoId) { return cached }
+        let key = ResolveKey(videoId: videoId, preferDolby: configuration.preferDolby())
+        if let cached = freshRemembered(key) { return cached }
 
         // A verdict, not a failure: asking again cannot change the answer, so every caller after
         // the first is told so without a request being sent.
         if let reason = unplayableReason(videoId) { throw StreamResolutionError.permanentlyUnplayable(reason: reason) }
 
-        return try await coalescedResolve(videoId)
+        return try await coalescedResolve(key)
     }
 
     /// How many bytes the whole track is, or nil if neither the URL nor the format says. Read
@@ -196,10 +205,18 @@ public actor StreamResolver {
         if let minted = await extractor.onRefused(url) {
             videoId = minted
         } else {
-            videoId = recent.first(where: { $0.value.stream.url == url })?.key
+            videoId = recent.first(where: { $0.value.stream.url == url })?.key.videoId
         }
         guard let videoId else { return }
-        recent[videoId] = nil
+        recent = recent.filter { $0.key.videoId != videoId }
+    }
+
+    /// Clears cached and in-flight playback selections after a stream preference (such as
+    /// `dolbyAtmos`) changes, ensuring walks started under the previous value cannot write back.
+    public func invalidateForPreferenceChange() {
+        sessionGeneration += 1
+        recent.removeAll()
+        inFlight.removeAll()
     }
 
     /// Signing in is the one event that can turn an age-gated track playable, and signing out
@@ -297,10 +314,10 @@ public actor StreamResolver {
 
     // MARK: - Walk
 
-    private func coalescedResolve(_ videoId: String) async throws -> ResolvedYouTubeStream {
-        if let running = inFlight[videoId] { return try await running.value() }
+    private func coalescedResolve(_ key: ResolveKey) async throws -> ResolvedYouTubeStream {
+        if let running = inFlight[key] { return try await running.value() }
         let walk = SharedWalk<ResolvedYouTubeStream>()
-        inFlight[videoId] = walk
+        inFlight[key] = walk
         let generation = sessionGeneration
         // Unstructured, so a caller giving up cancels only its own wait, never the walk another
         // caller may still be waiting on. Unregistered by the walk's own completion rather than
@@ -308,25 +325,26 @@ public actor StreamResolver {
         Task {
             let result: Result<ResolvedYouTubeStream, Error>
             do {
-                let stream = try await self.resolveUncached(videoId, generation: generation)
-                guard generation == self.sessionGeneration else { throw CancellationError() }
-                // Remembered by the walk itself, before it stops being in flight, so no caller
-                // can slip between the two and start a second walk — and a result nobody is
-                // waiting for any more (read-ahead the queue moved past) still warms the cache.
-                self.remember(stream)
-                await self.networkBlock.recordServed()
+                let stream = try await self.resolveUncached(key.videoId, preferDolby: key.preferDolby, generation: generation)
+                // Only cache when the session/preference generation still matches; still return
+                // the resolved stream to callers already awaiting this walk instead of failing
+                // them with CancellationError.
+                if generation == self.sessionGeneration {
+                    self.remember(stream, for: key)
+                    await self.networkBlock.recordServed()
+                }
                 result = .success(stream)
             } catch {
                 result = .failure(error)
             }
-            self.finishWalk(videoId, walk: walk)
+            self.finishWalk(key, walk: walk)
             walk.fulfil(result)
         }
         return try await walk.value()
     }
 
-    private func finishWalk(_ videoId: String, walk: SharedWalk<ResolvedYouTubeStream>) {
-        if inFlight[videoId] === walk { inFlight[videoId] = nil }
+    private func finishWalk(_ key: ResolveKey, walk: SharedWalk<ResolvedYouTubeStream>) {
+        if inFlight[key] === walk { inFlight[key] = nil }
     }
 
     static let logCategory = "StreamResolution"
@@ -335,9 +353,12 @@ public actor StreamResolver {
     static let embeddedWarmUpRetries = 5
     static let embeddedWarmUpInterval: TimeInterval = 1.5
 
-    private func resolveUncached(_ videoId: String, generation: Int) async throws -> ResolvedYouTubeStream {
+    private func resolveUncached(_ videoId: String, preferDolby: Bool, generation: Int) async throws -> ResolvedYouTubeStream {
         let started = now()
-        let selection = StreamSelection.playback(maxKbps: configuration.playbackCeilingKbps())
+        let selection = StreamSelection.playback(
+            maxKbps: configuration.playbackCeilingKbps(),
+            preferDolby: preferDolby
+        )
         if let delay = configuration.hedgeDelay,
            let stream = await hedgedFirst(videoId, selection: selection, delay: delay) {
             return stream
@@ -489,23 +510,23 @@ public actor StreamResolver {
 
     // MARK: - Memory
 
-    private func freshRemembered(_ videoId: String) -> ResolvedYouTubeStream? {
-        guard let entry = recent[videoId] else { return nil }
+    private func freshRemembered(_ key: ResolveKey) -> ResolvedYouTubeStream? {
+        guard let entry = recent[key] else { return nil }
         let current = now()
         let withinTTL = current.timeIntervalSince(entry.at) < configuration.urlTTL
         let beforeExpiry = entry.stream.expiresAt.map { current.addingTimeInterval(configuration.expiryMargin) < $0 } ?? true
         if withinTTL && beforeExpiry { return entry.stream }
-        recent[videoId] = nil
+        recent[key] = nil
         return nil
     }
 
-    private func remember(_ stream: ResolvedYouTubeStream) {
+    private func remember(_ stream: ResolvedYouTubeStream, for key: ResolveKey) {
         if recent.count >= Self.maxRemembered {
             let cutoff = now().addingTimeInterval(-configuration.urlTTL)
             recent = recent.filter { $0.value.at >= cutoff }
             if recent.count >= Self.maxRemembered { recent.removeAll() }
         }
-        recent[stream.videoId] = Remembered(stream: stream, at: now())
+        recent[key] = Remembered(stream: stream, at: now())
     }
 
     private func unplayableReason(_ videoId: String) -> String? {

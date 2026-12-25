@@ -2,6 +2,7 @@ import BitChordCore
 import PlaybackQueue
 import Replay
 import SwiftUI
+import UIKit
 
 // Ports ui/replay/ReplayScreen.kt and the part of MainActivity.kt that mounts it: the page washed
 // in the top song's colours under a transparent top bar titled "Replay" once scrolled; the period
@@ -55,6 +56,8 @@ struct ReplayPage: View {
     @State private var model: ReplayPageModel
     @State private var story: ReplayStoryLaunch?
     @State private var share: ReplayShareRequest?
+    @State private var calendarDay = ReplayStreaksInsights.defaultCalendar.startOfDay(for: Date())
+    @State private var streaks = ReplayStreakSummary(currentStreakDays: 0, longestStreakDays: 0, activeDaysCount: 0, hourlyCounts: Array(repeating: 0, count: 24))
 
     init(source: ReplayDataSource, landingPage: ReplayStoryPage = .intro, genresAvailable: Bool = false, period: ReplayPeriod? = nil) {
         self.landingPage = landingPage
@@ -91,6 +94,23 @@ struct ReplayPage: View {
             if let request = SocialDebugLaunch.sharePage { share = request }
             #endif
             await model.refreshWhileVisible()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            calendarDay = ReplayStreaksInsights.defaultCalendar.startOfDay(for: Date())
+        }
+        .task(id: StreakTaskKey(plays: model.shownSummary?.totalPlays, totalMs: model.shownSummary?.totalMs, day: calendarDay)) {
+            let stats = app.replayStats
+            let referenceDate = calendarDay
+            let calendar = ReplayStreaksInsights.defaultCalendar
+            let computed = await Task.detached(priority: .utility) {
+                ReplayStreakCalculator.calculate(
+                    listeningDates: ReplayStreaksInsights.activeDates(from: stats.exportAll(), calendar: calendar),
+                    referenceDate: referenceDate,
+                    calendar: calendar
+                )
+            }.value
+            guard !Task.isCancelled else { return }
+            streaks = computed
         }
         .fullScreenCover(item: $story) { launch in
             if let summary = model.shownSummary {
@@ -207,6 +227,7 @@ struct ReplayPage: View {
         }
 
         ReplayHabits(summary: summary, ink: ink)
+        ReplayStreaksCard(summary: summary, streaks: streaks, ink: ink)
         ReplayActionRow(symbol: "square.and.arrow.up", title: L10n.shareMyReplay, ink: ink) {
             share = ReplayShareRequest(page: nil)
         }
@@ -229,6 +250,12 @@ struct ReplayPage: View {
             }
             Spacer().frame(height: 20)
         }
+    }
+
+    private struct StreakTaskKey: Equatable {
+        let plays: Int?
+        let totalMs: Int64?
+        let day: Date
     }
 
     // MARK: Actions

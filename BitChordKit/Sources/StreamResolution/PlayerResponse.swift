@@ -68,6 +68,7 @@ struct PlayerResponse: Decodable {
         var audioQuality: String?
         var loudnessDb: Double?
         var audioSampleRate: String?
+        var audioChannels: Int?
         var isDrc: Bool?
         var xtags: String?
         var audioTrack: AudioTrack?
@@ -81,6 +82,16 @@ struct PlayerResponse: Decodable {
         var isAudio: Bool { mimeType?.hasPrefix("audio/") == true }
         var isMP4Audio: Bool { mimeType?.hasPrefix("audio/mp4") == true }
         var isWebMOpus: Bool { mimeType?.hasPrefix("audio/webm") == true && mimeType?.contains("opus") == true }
+
+        /// True for real Dolby Atmos / E-AC-3 / AC-3 or multichannel (>2ch) MP4 audio renditions.
+        var isDolbyOrMultichannel: Bool {
+            let lowerMime = mimeType?.lowercased() ?? ""
+            if lowerMime.contains("ec-3") || lowerMime.contains("ac-3") { return true }
+            if (audioChannels ?? 0) > 2 { return true }
+            return Self.multichannelItags.contains(itag)
+        }
+
+        private static let multichannelItags: Set<Int> = [256, 258, 325, 328, 380, 381, 382]
 
         /// kbps as the Kotlin measured it: the average when given, the peak otherwise.
         var kbps: Int { (averageBitrate ?? bitrate ?? 0) / 1000 }
@@ -265,13 +276,14 @@ func underCeiling<T>(_ candidates: [(kbps: Int, value: T)], maxKbps: Int) -> T? 
 enum StreamSelection: Equatable, Sendable {
     /// Playback: AAC-in-MP4 only, because AVPlayer cannot demux WebM (PORTING.md §4). This is
     /// the main iOS deviation — Android plays YouTube's Opus ladder.
-    case playback(maxKbps: Int)
+    /// When `preferDolby` is true, real Dolby Atmos / E-AC-3 / multichannel formats are chosen first.
+    case playback(maxKbps: Int, preferDolby: Bool = false)
     /// Download: the container the destination requires, under the download ceiling.
     case download(maxKbps: Int, requireM4a: Bool, premiumAudio: Bool = false)
 
     var maxKbps: Int {
         switch self {
-        case .playback(let kbps): return kbps
+        case .playback(let kbps, _): return kbps
         case .download(let kbps, let requireM4a, let premiumAudio):
             if !requireM4a, !premiumAudio { return min(kbps, 160) }
             return kbps
@@ -290,6 +302,12 @@ enum StreamSelection: Equatable, Sendable {
     /// carry a `url` or a `signatureCipher` count; SABR-only answers have neither.
     func pick(from formats: [PlayerResponse.Format]) -> PlayerResponse.Format? {
         let usable = formats.filter { accepts($0) && ($0.url != nil || $0.signatureCipher != nil || $0.cipher != nil) }
+        if case .playback(let maxKbps, let preferDolby) = self, preferDolby {
+            let multichannelWithinBudget = usable.filter { $0.isDolbyOrMultichannel && $0.kbps <= maxKbps }
+            if let preferred = multichannelWithinBudget.max(by: { $0.kbps < $1.kbps }) {
+                return preferred
+            }
+        }
         return underCeiling(usable.map { (kbps: $0.kbps, value: $0) }, maxKbps: maxKbps)
     }
 
