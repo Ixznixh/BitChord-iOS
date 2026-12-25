@@ -622,7 +622,7 @@ final class PlaybackSourceFactory {
                     // Played from the Offline backup page: the listener asked for what is on this
                     // device, so it starts off the disk and any better copy swaps in afterwards.
                     let fromBackup = song.playbackSourceId == LocalBrowseID.offlineBackup
-                    let asksFirst = (wanted.waitsForSources || atmos) && canSubstitute(wanted) && !fromBackup
+                    let asksFirst = wanted.waitsForSources && canSubstitute(wanted) && !fromBackup
                     let known = await cache.renditions(ofTrack: song.videoId)
                     cachedKey = PlaybackSourceFactory.cachedCopy(
                         among: known, videoId: song.videoId, pinned: pinned,

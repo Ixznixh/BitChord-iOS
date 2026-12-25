@@ -16,7 +16,7 @@ final class SmartCachePolicy {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        self.wifiOnlySmartCache = defaults.object(forKey: Self.wifiOnlyKey) as? Bool ?? true
+        self.wifiOnlySmartCache = defaults.object(forKey: Self.wifiOnlyKey) as? Bool ?? false
     }
 
     /// Pure decision rule for background speculative caching (never blocks active playback).
