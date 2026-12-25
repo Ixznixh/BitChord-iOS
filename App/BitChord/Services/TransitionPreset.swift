@@ -19,6 +19,7 @@ enum TransitionPreset: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    @MainActor
     static func current(settings: AppSettings) -> TransitionPreset {
         if settings.smartFadeEnabled { return .beatMatch }
         if settings.crossfadeSeconds > 0 { return .smooth }
