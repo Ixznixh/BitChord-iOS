@@ -45,6 +45,8 @@ struct EqualizerScreen: View {
                 .accessibilityIdentifier("equalizer.enabled")
             }
 
+            autoSwitchGroup
+
             // Off, the whole apparatus below reads as unavailable rather than merely idle: each
             // control is disabled itself, and the block is dimmed.
             Group {
@@ -173,17 +175,21 @@ struct EqualizerScreen: View {
 
     // MARK: Per-headphone auto-switch & custom presets
 
+    private var autoSwitchGroup: some View {
+        @Bindable var presetStore = presetStore
+        let deviceName = AudioOutputStatus.shared.current.deviceName
+        return SettingsGroup(footer: "Automatically switches to your assigned EQ preset when \(deviceName) connects.") {
+            SettingsToggleRow(symbol: "headphones", title: "Auto-switch per headphone", isOn: $presetStore.autoSwitchEnabled)
+        }
+    }
+
     @ViewBuilder
     private var perHeadphoneAndCustomSection: some View {
-        @Bindable var presetStore = presetStore
         let output = AudioOutputStatus.shared.current
         let deviceID = output.activeDeviceId
         let deviceName = output.deviceName
 
-        SettingsGroup(header: "Per-Device Auto-Switch & Presets",
-                      footer: "Automatically switches to your assigned EQ preset when \(deviceName) connects.") {
-            SettingsToggleRow(symbol: "headphones", title: "Auto-switch per headphone", isOn: $presetStore.autoSwitchEnabled)
-
+        SettingsGroup(header: "Headphone Presets") {
             SettingsRow(symbol: "plus.circle", title: "Save current curve as preset") {
                 newPresetName = ""
                 savingPreset = true

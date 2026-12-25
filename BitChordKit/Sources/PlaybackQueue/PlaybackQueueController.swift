@@ -482,14 +482,14 @@ public final class PlaybackQueueController {
         let target = state.currentIndex + 1
         guard state.songs.indices.contains(state.currentIndex),
               state.songs.indices.contains(index),
-              index > target else { return .ignored }
+              index >= target else { return .ignored }
         onLocalIntent?()
         var songs = state.songs
         let currentIdentity = songs[state.currentIndex].shuffleIdentity
         let movedIdentity = songs[index].shuffleIdentity
         let moved = songs.remove(at: index).asQueueEntry(.userQueue)
         songs.insert(moved, at: target)
-        if !shuffleOriginal.isEmpty {
+        if index > target, !shuffleOriginal.isEmpty {
             shuffleOriginal.removeAll { $0 == movedIdentity }
             if let anchor = shuffleOriginal.firstIndex(of: currentIdentity) {
                 shuffleOriginal.insert(movedIdentity, at: anchor + 1)

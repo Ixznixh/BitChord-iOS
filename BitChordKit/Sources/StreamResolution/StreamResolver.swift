@@ -326,12 +326,13 @@ public actor StreamResolver {
             let result: Result<ResolvedYouTubeStream, Error>
             do {
                 let stream = try await self.resolveUncached(key.videoId, preferDolby: key.preferDolby, generation: generation)
-                guard generation == self.sessionGeneration else { throw CancellationError() }
-                // Remembered by the walk itself, before it stops being in flight, so no caller
-                // can slip between the two and start a second walk — and a result nobody is
-                // waiting for any more (read-ahead the queue moved past) still warms the cache.
-                self.remember(stream, for: key)
-                await self.networkBlock.recordServed()
+                // Only cache when the session/preference generation still matches; still return
+                // the resolved stream to callers already awaiting this walk instead of failing
+                // them with CancellationError.
+                if generation == self.sessionGeneration {
+                    self.remember(stream, for: key)
+                    await self.networkBlock.recordServed()
+                }
                 result = .success(stream)
             } catch {
                 result = .failure(error)

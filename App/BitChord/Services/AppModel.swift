@@ -671,8 +671,8 @@ final class AppModel {
     func selectSmartDJMood(_ mood: SmartDJMood) {
         SmartDJPreferences.shared.selectedMood = mood
         guard queue.smartDJAvailable else { return }
-        if queue.smartDJEnabled {
-            startSmartDJ(mood: mood, announceMood: true)
+        if queue.smartDJEnabled || smartDJPreparing {
+            startSmartDJ(mood: mood, announceMood: queue.smartDJEnabled)
         }
     }
 

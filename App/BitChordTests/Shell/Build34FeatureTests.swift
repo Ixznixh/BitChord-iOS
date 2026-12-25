@@ -30,12 +30,15 @@ final class Build34FeatureTests: XCTestCase {
         store.delete(id: airPodsPreset.id)
         XCTAssertNil(store.preset(forDeviceID: "bt-airpods-uid"))
 
-        // 10-band -> 7-band interpolation clamps and preserves endpoints.
+        // 10-band (31 Hz … 16 kHz) -> 7-band (60 Hz … 14 kHz) log-frequency interpolation with clamping.
         let tenBand: [Double] = [15, 2, 1, 0, 0, 0, 1, 2, 3, -15]
         let seven = CustomEqualizerPresetStore.sevenBandFloats(from: tenBand)
         XCTAssertEqual(seven.count, 7)
-        XCTAssertEqual(seven.first, 12)
-        XCTAssertEqual(seven.last, -12)
+        XCTAssertEqual(seven[0], 2.6, accuracy: 0.2)
+        XCTAssertEqual(seven[3], 0.0, accuracy: 0.01)
+        XCTAssertEqual(seven[6], -11.5, accuracy: 0.2)
+        let extreme = CustomEqualizerPresetStore.sevenBandFloats(from: Array(repeating: 20.0, count: 10))
+        XCTAssertEqual(extreme, Array(repeating: Float(12), count: 7))
     }
 
     func testPortableBackupRoundTripWithDeviceMappingsAndMood() throws {

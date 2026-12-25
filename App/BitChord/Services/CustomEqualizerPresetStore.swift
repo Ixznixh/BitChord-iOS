@@ -125,24 +125,55 @@ final class CustomEqualizerPresetStore {
         return presets.first { $0.id == id }
     }
 
-    /// Converts a stored curve (7-band or 10-band) to the app's 7-band `[Float]` slider layout.
-    static func sevenBandFloats(from gains: [Double]) -> [Float] {
+    /// Standard 10-band octave center frequencies (31 Hz … 16 kHz) for `HeadphoneTuningProfile`.
+    static let tenBandHz: [Double] = [31, 62, 125, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000]
+    /// BitChord's 7-band manual equalizer center frequencies (60 Hz … 14 kHz).
+    static let sevenBandHz: [Double] = [60, 150, 400, 1_000, 2_500, 6_000, 14_000]
+
+    /// Converts a stored curve (7-band or 10-band) to the app's 7-band `[Float]` slider layout
+    /// by interpolating on a logarithmic frequency axis (`log2(Hz)`).
+    static func sevenBandFloats(from gains: [Double], sourceFrequencies: [Double]? = nil) -> [Float] {
         guard !gains.isEmpty else { return Array(repeating: 0, count: 7) }
-        if gains.count == 7 {
+        if gains.count == 7 && sourceFrequencies == nil {
             return gains.map { Float(max(-12, min(12, $0))) }
         }
         if gains.count == 1 {
             let value = Float(max(-12, min(12, gains[0])))
             return Array(repeating: value, count: 7)
         }
-        let last = gains.count - 1
-        return (0..<7).map { index in
-            let position = Double(index) * Double(last) / 6.0
-            let low = Int(position.rounded(.down))
-            let high = min(low + 1, last)
-            let fraction = position - Double(low)
-            let interpolated = gains[low] + (gains[high] - gains[low]) * fraction
-            return Float(max(-12, min(12, interpolated)))
+        let freqs: [Double]
+        if let sourceFrequencies, sourceFrequencies.count == gains.count {
+            freqs = sourceFrequencies
+        } else if gains.count == tenBandHz.count {
+            freqs = tenBandHz
+        } else {
+            // Evenly spaced across log2(31...16000) when an arbitrary count is passed.
+            let minLog = log2(31.0)
+            let maxLog = log2(16_000.0)
+            let step = (maxLog - minLog) / Double(gains.count - 1)
+            freqs = (0..<gains.count).map { pow(2.0, minLog + Double($0) * step) }
+        }
+        let paired = zip(freqs, gains).sorted { $0.0 < $1.0 }
+        let sortedFreqs = paired.map(\.0)
+        let sortedGains = paired.map(\.1)
+        return sevenBandHz.map { targetHz in
+            let targetLog = log2(targetHz)
+            if targetHz <= sortedFreqs[0] {
+                return Float(max(-12, min(12, sortedGains[0])))
+            }
+            if targetHz >= sortedFreqs[sortedFreqs.count - 1] {
+                return Float(max(-12, min(12, sortedGains[sortedGains.count - 1])))
+            }
+            for idx in 1..<sortedFreqs.count {
+                if targetHz <= sortedFreqs[idx] {
+                    let loLog = log2(sortedFreqs[idx - 1])
+                    let hiLog = log2(sortedFreqs[idx])
+                    let t = hiLog > loLog ? (targetLog - loLog) / (hiLog - loLog) : 0
+                    let value = sortedGains[idx - 1] + (sortedGains[idx] - sortedGains[idx - 1]) * t
+                    return Float(max(-12, min(12, value)))
+                }
+            }
+            return Float(max(-12, min(12, sortedGains[sortedGains.count - 1])))
         }
     }
 
