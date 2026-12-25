@@ -424,17 +424,27 @@ struct SleepTimerPicker: View {
             Text("Fade-out")
                 .font(CollectionsType.body)
             Spacer()
-            Picker("Fade-out", selection: $fadeSeconds) {
+            HStack(spacing: 6) {
                 ForEach(SleepTimer.fadeOptionsSeconds, id: \.self) { seconds in
-                    Text(seconds == 0 ? "Off" : "\(seconds)s").tag(seconds)
+                    let selected = fadeSeconds == seconds
+                    Button {
+                        fadeSeconds = seconds
+                        Haptics.shared.play(.select)
+                        UserDefaults.standard.set(seconds, forKey: "sleep_timer_fade_seconds_v1")
+                        applyFade()
+                    } label: {
+                        Text(seconds == 0 ? "Off" : "\(seconds)s")
+                            .font(CollectionsType.body.weight(selected ? .semibold : .regular))
+                            .foregroundStyle(selected ? Color.black : Color.primary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                Capsule().fill(selected ? accent : Color.primary.opacity(0.08))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-            }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 180)
-            .onChange(of: fadeSeconds) { _, newValue in
-                Haptics.shared.play(.select)
-                UserDefaults.standard.set(newValue, forKey: "sleep_timer_fade_seconds_v1")
-                applyFade()
             }
         }
         .padding(.horizontal, 22)
