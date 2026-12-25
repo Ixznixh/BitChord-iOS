@@ -84,4 +84,30 @@ final class DolbySelectionTests: XCTestCase {
         """)
         XCTAssertEqual(StreamSelection.playback(maxKbps: .max, preferDolby: true).pick(from: formats)?.itag, 140)
     }
+
+    func testPreferDolbySkipsOverBudgetMultichannelAndFallsBackToStereoWithinBudget() throws {
+        let formats = try decodeFormats("""
+        {
+          "streamingData": {
+            "adaptiveFormats": [
+              {
+                "itag": 140,
+                "url": "https://rr1.googlevideo.com/stereo",
+                "mimeType": "audio/mp4; codecs=\\"mp4a.40.2\\"",
+                "averageBitrate": 128000
+              },
+              {
+                "itag": 328,
+                "url": "https://rr1.googlevideo.com/atmos",
+                "mimeType": "audio/mp4; codecs=\\"ec-3\\"",
+                "averageBitrate": 384000,
+                "audioChannels": 6
+              }
+            ]
+          }
+        }
+        """)
+        XCTAssertEqual(StreamSelection.playback(maxKbps: 128, preferDolby: true).pick(from: formats)?.itag, 140)
+        XCTAssertEqual(StreamSelection.playback(maxKbps: 384, preferDolby: true).pick(from: formats)?.itag, 328)
+    }
 }

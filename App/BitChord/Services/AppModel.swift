@@ -669,8 +669,13 @@ final class AppModel {
             guard !Task.isCancelled, let self else { return }
             self.smartDJPreparing = false
             self.smartDJPreparation = nil
+            // Reset session state cleanly when switching mood while Smart DJ is already active
+            // so the new mood pool replaces the previous seed history.
+            if self.queue.smartDJEnabled {
+                self.queue.setSmartDJEnabled(false)
+            }
             self.queue.setSmartDJEnabled(true, history: history)
-            if announceMood {
+            if announceMood, self.queue.smartDJEnabled {
                 self.handleSmartDJAnnouncement(mood.announcementText)
             }
         }

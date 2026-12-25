@@ -188,5 +188,34 @@ final class Build34FeatureTests: XCTestCase {
         let timer = SleepTimer()
         timer.fadeDurationMs = 15_000
         XCTAssertEqual(timer.fadeDurationMs, 15_000)
+        XCTAssertEqual(SleepTimer.calculateFadeVolume(remainingMs: 7_500, fadeDurationMs: 15_000, fadeEnabled: true), 0.5, accuracy: 0.001)
+        XCTAssertEqual(SleepTimer.calculateFadeVolume(remainingMs: 7_500, fadeDurationMs: 0, fadeEnabled: false), 1.0, accuracy: 0.001)
+    }
+
+    func testLyricsShareModelIgnoresStaleRenderAfterThemeChange() async {
+        var continuations: [CheckedContinuation<UIImage?, Never>] = []
+        let model = LyricsShareModel(theme: .artwork, draw: { _, _ in
+            await withCheckedContinuation { continuation in
+                continuations.append(continuation)
+            }
+        })
+
+        let first = Task { await model.render() }
+        while continuations.count < 1 { await Task.yield() }
+
+        let second = Task { await model.selectTheme(.midnight) }
+        while continuations.count < 2 { await Task.yield() }
+
+        let newImage = UIImage()
+        continuations[1].resume(returning: newImage)
+        await second.value
+        XCTAssertTrue(model.card === newImage)
+        XCTAssertFalse(model.failed)
+
+        // Older render finishes last as failure — must not overwrite newer card or set failed.
+        continuations[0].resume(returning: nil)
+        await first.value
+        XCTAssertTrue(model.card === newImage)
+        XCTAssertFalse(model.failed)
     }
 }

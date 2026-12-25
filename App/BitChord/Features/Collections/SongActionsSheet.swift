@@ -443,7 +443,7 @@ struct SleepTimerPicker: View {
     }
 
     private func applyFade() {
-        player.queue.sleepTimer?.fadeDurationMs = Int64(fadeSeconds) * 1_000
+        player.setSleepTimerFadeDuration(seconds: fadeSeconds)
     }
 
     private func subtitle(_ timer: SleepTimerState?) -> String {

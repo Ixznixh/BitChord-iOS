@@ -303,8 +303,8 @@ enum StreamSelection: Equatable, Sendable {
     func pick(from formats: [PlayerResponse.Format]) -> PlayerResponse.Format? {
         let usable = formats.filter { accepts($0) && ($0.url != nil || $0.signatureCipher != nil || $0.cipher != nil) }
         if case .playback(let maxKbps, let preferDolby) = self, preferDolby {
-            let multichannel = usable.filter(\.isDolbyOrMultichannel)
-            if let preferred = underCeiling(multichannel.map { (kbps: $0.kbps, value: $0) }, maxKbps: maxKbps) {
+            let multichannelWithinBudget = usable.filter { $0.isDolbyOrMultichannel && $0.kbps <= maxKbps }
+            if let preferred = multichannelWithinBudget.max(by: { $0.kbps < $1.kbps }) {
                 return preferred
             }
         }

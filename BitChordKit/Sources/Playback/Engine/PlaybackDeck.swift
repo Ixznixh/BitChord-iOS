@@ -484,7 +484,17 @@ final class PlaybackDeck: TransitionDeck {
         didSet {
             let clamped = max(0.05, min(1, duckGain))
             if duckGain != clamped { duckGain = clamped }
-            player.volume = storedVolume * duckGain
+            player.volume = storedVolume * duckGain * sleepFadeGain
+        }
+    }
+
+    /// Sleep timer fade-out multiplier (1.0 when idle or fade-out disabled). Kept separate from
+    /// `storedVolume` and `duckGain` so fades compose cleanly with crossfades and Smart DJ ducking.
+    var sleepFadeGain: Float = 1 {
+        didSet {
+            let clamped = max(0, min(1, sleepFadeGain))
+            if sleepFadeGain != clamped { sleepFadeGain = clamped }
+            player.volume = storedVolume * duckGain * sleepFadeGain
         }
     }
 
@@ -492,7 +502,7 @@ final class PlaybackDeck: TransitionDeck {
         get { storedVolume }
         set {
             storedVolume = newValue
-            player.volume = newValue * duckGain
+            player.volume = newValue * duckGain * sleepFadeGain
         }
     }
 

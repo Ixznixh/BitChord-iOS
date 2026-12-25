@@ -513,8 +513,17 @@ final class PlayerController {
 
     // MARK: - Sleep timer
 
+    func setSleepTimerFadeDuration(seconds: Int) {
+        let ms = Int64(max(seconds, 0)) * 1_000
+        queue.sleepTimer?.fadeDurationMs = ms
+        engine.sleepTimerFadeDurationMs = ms
+    }
+
     func startSleepTimer(minutes: Int) {
         queue.sleepTimer?.cancel()
+        if let ms = queue.sleepTimer?.fadeDurationMs {
+            engine.sleepTimerFadeDurationMs = ms
+        }
         engine.startSleepTimer(.minutes(minutes))
     }
 

@@ -26,6 +26,7 @@ final class LyricsShareModel {
 
     @ObservationIgnored private let draw: (Bool, LyricsShareTheme) async -> UIImage?
     @ObservationIgnored private let saver: ReplayPhotoSaver
+    @ObservationIgnored private var renderGeneration = 0
 
     convenience init(story: Bool = false, draw: @escaping (Bool) async -> UIImage?, saver: @escaping ReplayPhotoSaver = ReplayPhotos.live) {
         self.init(story: story, theme: .artwork, draw: { s, _ in await draw(s) }, saver: saver)
@@ -57,10 +58,14 @@ final class LyricsShareModel {
     var storyLabel: String { story ? L10n.lyricsShareStoryRevert : L10n.lyricsShareStory }
 
     func render() async {
+        renderGeneration &+= 1
+        let generation = renderGeneration
         card = nil
         failed = false
         saved = false
-        if let image = await draw(story, theme) {
+        let image = await draw(story, theme)
+        guard generation == renderGeneration else { return }
+        if let image {
             card = image
         } else {
             failed = true
@@ -166,8 +171,12 @@ struct LyricsShareSheet: View {
                         ShareActionButton(title: "MP4", symbol: "film", accent: false, enabled: !exportingVideo) {
                             Haptics.shared.play(.tap)
                             exportingVideo = true
+                            let exportTheme = model.theme
                             Task {
-                                exportedVideoURL = try? await LyricsShareVideo.exportMP4(from: card)
+                                let url = try? await LyricsShareVideo.exportMP4(from: card)
+                                if model.theme == exportTheme {
+                                    exportedVideoURL = url
+                                }
                                 exportingVideo = false
                             }
                         }
@@ -234,6 +243,7 @@ struct LyricsShareSheet: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(model.saving)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("lyricsShare.theme.\(theme.rawValue.lowercased())")
                 }
             }
