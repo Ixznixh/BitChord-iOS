@@ -1007,7 +1007,8 @@ final class PlayerController {
     /// prefetch.
     private func prefetchUpcoming() {
         guard let cache = sources.cache else { return }
-        let songs = queue.state.currentSong != nil && engine.playWhenReady
+        let smartCacheAllows = !SmartCachePolicy.shared.wifiOnlySmartCache || sources.isUnmetered()
+        let songs = smartCacheAllows && queue.state.currentSong != nil && engine.playWhenReady
             ? Array(queue.state.upcoming.prefix(AudioStreamCache.queueDepth))
             : []
         let items = songs.isEmpty ? [] : sources.prefetchItems(for: songs)

@@ -129,7 +129,7 @@ struct ReplayStreaksCard: View {
 
     private func cardContent(ink: Color) -> some View {
         let split = ReplayStreaksInsights.languageSplit(from: summary)
-        let peakHour = summary.peakHour ?? streaks.peakHour
+        let peakHour = summary.peakHour
         let maxHour = max(summary.hourOfDay.max() ?? 1, 1)
 
         return VStack(alignment: .leading, spacing: 14) {

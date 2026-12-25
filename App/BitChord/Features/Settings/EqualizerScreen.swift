@@ -146,6 +146,10 @@ struct EqualizerScreen: View {
                 do {
                     let data = try Data(contentsOf: url)
                     let doc = try PortableBackupDocument.decode(from: data)
+                    guard Set(doc.customEQPresets.map(\.id)).count == doc.customEQPresets.count else {
+                        backupStatus = "Restore failed: backup contains duplicate preset IDs."
+                        return
+                    }
                     presetStore.replaceAll(doc.customEQPresets)
                     if let mappings = doc.deviceEQPresets {
                         presetStore.replaceDeviceMappings(mappings)
@@ -153,7 +157,7 @@ struct EqualizerScreen: View {
                     smartDJPrefs.voiceMode = doc.smartDJVoiceMode
                     smartDJPrefs.defaultVibe = doc.smartDJDefaultVibe
                     if let mood = doc.smartDJMood {
-                        if let app {
+                        if let app, app.queue.smartDJEnabled {
                             app.selectSmartDJMood(mood)
                         } else {
                             smartDJPrefs.selectedMood = mood

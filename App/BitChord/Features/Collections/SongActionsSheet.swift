@@ -376,7 +376,6 @@ struct SleepTimerPicker: View {
             SheetDivider(color: divider)
             Button {
                 Haptics.shared.play(.select)
-                applyFade()
                 player.startSleepTimerAfterTrack()
                 onBack()
             } label: {

@@ -98,7 +98,7 @@ struct ReplayPage: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             calendarDay = ReplayStreaksInsights.defaultCalendar.startOfDay(for: Date())
         }
-        .task(id: StreakTaskKey(plays: model.shownSummary?.totalPlays, day: calendarDay)) {
+        .task(id: StreakTaskKey(plays: model.shownSummary?.totalPlays, totalMs: model.shownSummary?.totalMs, day: calendarDay)) {
             let stats = app.replayStats
             let referenceDate = calendarDay
             let calendar = ReplayStreaksInsights.defaultCalendar
@@ -109,6 +109,7 @@ struct ReplayPage: View {
                     calendar: calendar
                 )
             }.value
+            guard !Task.isCancelled else { return }
             streaks = computed
         }
         .fullScreenCover(item: $story) { launch in
@@ -253,6 +254,7 @@ struct ReplayPage: View {
 
     private struct StreakTaskKey: Equatable {
         let plays: Int?
+        let totalMs: Int64?
         let day: Date
     }
 

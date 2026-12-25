@@ -439,6 +439,7 @@ private struct QueueQuickControlsStrip: View {
                                 .background(Capsule().fill(selected ? .white : .white.opacity(0.14)))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                         .accessibilityIdentifier("queue.smartDJMood.\(mood.rawValue)")
                     }
                     Divider().frame(height: 18).overlay(.white.opacity(0.25))
@@ -457,6 +458,7 @@ private struct QueueQuickControlsStrip: View {
                             .background(Capsule().fill(selected ? .white.opacity(0.92) : .white.opacity(0.1)))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("queue.transition.\(preset.rawValue)")
                 }
             }

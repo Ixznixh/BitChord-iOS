@@ -70,6 +70,7 @@ final class AppModel {
     let player: PlayerController
     private(set) var smartDJPreparing = false
     @ObservationIgnored private var smartDJPreparation: Task<Void, Never>?
+    @ObservationIgnored private var suppressingSmartDJActivation = false
     @ObservationIgnored private lazy var smartDJVoice = SmartDJVoiceSpeaker { [weak engine] gain in
         engine?.setCommentaryDucking(gain)
     }
@@ -697,18 +698,26 @@ final class AppModel {
             self.smartDJPreparing = false
             self.smartDJPreparation = nil
             // Reset session state cleanly when switching mood while Smart DJ is already active
-            // so the new mood pool replaces the previous seed history.
-            if self.queue.smartDJEnabled {
+            // while preserving the listener's current voice setting and avoiding a fresh activation line.
+            let wasEnabled = self.queue.smartDJEnabled
+            let previousVoiceEnabled = self.queue.smartDJVoiceEnabled
+            if wasEnabled {
+                self.suppressingSmartDJActivation = true
+                defer { self.suppressingSmartDJActivation = false }
                 self.queue.setSmartDJEnabled(false)
+                self.queue.setSmartDJEnabled(true, history: history)
+                self.queue.setSmartDJVoiceEnabled(previousVoiceEnabled)
+            } else {
+                self.queue.setSmartDJEnabled(true, history: history)
             }
-            self.queue.setSmartDJEnabled(true, history: history)
-            if announceMood, self.queue.smartDJEnabled {
+            if announceMood, self.queue.smartDJEnabled, self.queue.smartDJVoiceEnabled {
                 self.handleSmartDJAnnouncement(mood.announcementText)
             }
         }
     }
 
     private func handleSmartDJAnnouncement(_ message: String?) {
+        guard !suppressingSmartDJActivation else { return }
         guard let message else {
             smartDJVoice.stop()
             return

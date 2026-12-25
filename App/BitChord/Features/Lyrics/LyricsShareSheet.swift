@@ -219,7 +219,12 @@ struct LyricsShareSheet: View {
                     Button {
                         Haptics.shared.play(.select)
                         exportedVideoURL = nil
-                        Task { await model.selectTheme(theme) }
+                        Task {
+                            await model.selectTheme(theme)
+                            if model.theme == theme {
+                                exportedVideoURL = nil
+                            }
+                        }
                     } label: {
                         HStack(spacing: 6) {
                             Circle()
