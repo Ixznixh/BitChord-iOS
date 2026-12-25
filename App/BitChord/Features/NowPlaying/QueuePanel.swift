@@ -189,15 +189,9 @@ struct QueuePanel: View {
     private func playNextRow(_ row: QueueRow) {
         Haptics.shared.play(.select)
         let snapshot = player.captureQueueUndoSnapshot()
-        let currentIndex = player.sections.nowPlaying?.timelineIndex ?? player.currentIndex
-        if row.timelineIndex == currentIndex + 1 { return }
-        if row.timelineIndex > currentIndex + 1 {
-            let result = withAnimation(.easeOut(duration: 0.2)) {
-                player.move(from: row.timelineIndex, to: currentIndex + 1)
-            }
-            if result == .done { presentUndo(snapshot); return }
+        let result = withAnimation(.easeOut(duration: 0.2)) {
+            player.moveToPlayNext(from: row.timelineIndex)
         }
-        let result = withAnimation(.easeOut(duration: 0.2)) { player.playNext([row.song]) }
         if result == .done { presentUndo(snapshot) }
     }
 

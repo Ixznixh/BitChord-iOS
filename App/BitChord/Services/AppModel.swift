@@ -483,7 +483,11 @@ final class AppModel {
             if !playing { self?.smartDJVoice.stop() }
         })
         Self.atmosSetting.value = settings.dolbyAtmos
-        trackers.append(ChangeTracker.track({ [settings] in settings.dolbyAtmos }) { on in Self.atmosSetting.value = on })
+        trackers.append(ChangeTracker.track({ [settings] in settings.dolbyAtmos }, initial: false) { [weak self] on in
+            Self.atmosSetting.value = on
+            guard let resolver = self?.streamResolver else { return }
+            Task { await resolver.invalidateForPreferenceChange() }
+        })
         trackers.append(ChangeTracker.track({ AudioOutputStatus.shared.current.activeDeviceId }) { [weak self] deviceID in
             self?.applyAutoEQIfNeeded(forDeviceID: deviceID)
         })
@@ -629,6 +633,10 @@ final class AppModel {
             smartDJPreparation?.cancel()
             smartDJPreparation = nil
             smartDJPreparing = false
+            if queue.smartDJEnabled {
+                queue.setSmartDJEnabled(false)
+                smartDJVoice.stop()
+            }
             return
         }
         if queue.smartDJEnabled {

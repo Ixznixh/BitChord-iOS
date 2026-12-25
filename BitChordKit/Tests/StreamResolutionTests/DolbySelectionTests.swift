@@ -91,6 +91,12 @@ final class DolbySelectionTests: XCTestCase {
           "streamingData": {
             "adaptiveFormats": [
               {
+                "itag": 139,
+                "url": "https://rr1.googlevideo.com/stereo-low",
+                "mimeType": "audio/mp4; codecs=\\"mp4a.40.5\\"",
+                "averageBitrate": 48000
+              },
+              {
                 "itag": 140,
                 "url": "https://rr1.googlevideo.com/stereo",
                 "mimeType": "audio/mp4; codecs=\\"mp4a.40.2\\"",

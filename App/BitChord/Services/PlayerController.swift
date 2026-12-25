@@ -412,6 +412,9 @@ final class PlayerController {
     func move(from: Int, to: Int) -> QueueEditResult { refusalNotice(queue.moveInQueue(from: from, to: to)) }
 
     @discardableResult
+    func moveToPlayNext(from index: Int) -> QueueEditResult { refusalNotice(queue.moveToPlayNext(from: index)) }
+
+    @discardableResult
     func remove(at index: Int) -> QueueEditResult { refusalNotice(queue.removeFromQueue(at: index)) }
 
     @discardableResult

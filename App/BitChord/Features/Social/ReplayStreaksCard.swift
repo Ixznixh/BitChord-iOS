@@ -6,8 +6,15 @@ import UIKit
 
 /// Pure helpers converting stored Replay buckets into `ReplayStreakSummary` and language splits.
 enum ReplayStreaksInsights {
+    /// Matches the Gregorian calendar + local time zone used when storing Replay month keys.
+    static var defaultCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar
+    }
+
     /// Extracts unique active-day dates from `ReplayStoredBucket` records (`month` = `"YYYY-MM"`).
-    static func activeDates(from buckets: [ReplayStoredBucket], calendar: Calendar = .current) -> [Date] {
+    static func activeDates(from buckets: [ReplayStoredBucket], calendar: Calendar = defaultCalendar) -> [Date] {
         var dates: [Date] = []
         for bucket in buckets {
             let parts = bucket.month.split(separator: "-")
@@ -59,10 +66,29 @@ struct ReplayStreaksCard: View {
 
     @State private var shareImage: UIImage?
 
+    private struct RenderKey: Equatable {
+        let totalPlays: Int
+        let totalMs: Int64
+        let songIds: [String]
+        let hourOfDay: [Int64]
+        let peakHour: Int?
+        let streaks: ReplayStreakSummary
+    }
+
+    private var renderKey: RenderKey {
+        RenderKey(
+            totalPlays: summary.totalPlays,
+            totalMs: summary.totalMs,
+            songIds: summary.songs.map(\.song.videoId),
+            hourOfDay: summary.hourOfDay,
+            peakHour: summary.peakHour,
+            streaks: streaks
+        )
+    }
+
     var body: some View {
-        let content = cardContent
         VStack(spacing: 10) {
-            content
+            cardContent(ink: ink)
                 .padding(.horizontal, ReplayMetrics.gutter)
             if let shareImage {
                 ShareLink(item: Image(uiImage: shareImage), preview: SharePreview("Listening Streaks", image: Image(uiImage: shareImage))) {
@@ -77,9 +103,9 @@ struct ReplayStreaksCard: View {
             }
         }
         .padding(.vertical, 10)
-        .task(id: summary.totalPlays) {
+        .task(id: renderKey) {
             let renderer = ImageRenderer(content:
-                content
+                cardContent(ink: .white)
                     .padding(20)
                     .frame(width: 360)
                     .background(
@@ -96,7 +122,7 @@ struct ReplayStreaksCard: View {
         }
     }
 
-    private var cardContent: some View {
+    private func cardContent(ink: Color) -> some View {
         let split = ReplayStreaksInsights.languageSplit(from: summary)
         let peakHour = summary.peakHour ?? streaks.peakHour
         let maxHour = max(summary.hourOfDay.max() ?? 1, 1)
@@ -115,9 +141,9 @@ struct ReplayStreaksCard: View {
             }
 
             HStack(spacing: 12) {
-                statBox(title: "Current", value: "\(streaks.currentStreakDays)d")
-                statBox(title: "Longest", value: "\(streaks.longestStreakDays)d")
-                statBox(title: "Active", value: "\(streaks.activeDaysCount)d")
+                statBox(title: "Current", value: "\(streaks.currentStreakDays)d", ink: ink)
+                statBox(title: "Longest", value: "\(streaks.longestStreakDays)d", ink: ink)
+                statBox(title: "Active", value: "\(streaks.activeDaysCount)d", ink: ink)
             }
 
             HStack(alignment: .bottom, spacing: 3) {
@@ -154,7 +180,7 @@ struct ReplayStreaksCard: View {
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(ink.opacity(0.12), lineWidth: 0.75))
     }
 
-    private func statBox(title: String, value: String) -> some View {
+    private func statBox(title: String, value: String, ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(value)
                 .font(.title3.weight(.bold))

@@ -211,6 +211,14 @@ public actor StreamResolver {
         recent = recent.filter { $0.key.videoId != videoId }
     }
 
+    /// Clears cached and in-flight playback selections after a stream preference (such as
+    /// `dolbyAtmos`) changes, ensuring walks started under the previous value cannot write back.
+    public func invalidateForPreferenceChange() {
+        sessionGeneration += 1
+        recent.removeAll()
+        inFlight.removeAll()
+    }
+
     /// Signing in is the one event that can turn an age-gated track playable, and signing out
     /// the one that can turn it back — so both clear every verdict, and clients refused while
     /// anonymous get a fresh hearing. The visitor id goes too, as Android's did with the cookie:

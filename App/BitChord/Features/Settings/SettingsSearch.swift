@@ -56,7 +56,7 @@ enum SettingsRowID: String, CaseIterable, Hashable {
          lyricsSources, translationLanguage
     case hapticFeedbackEnabled, keepScreenOn, hidePlayerHandle, homeSpeedDial, hideRecents, hideTopPicks, hideHomeMoods
     // Storage
-    case songCacheLimit, clearSongCache, clearImageCache
+    case songCacheLimit, smartCacheWifiOnly, clearSongCache, clearImageCache
     // Your data
     case replay, workOutGenres, exportData, importData
     // Miscellaneous
@@ -179,6 +179,7 @@ enum SettingsCatalog {
             SettingsGroupSpec(id: "appearance", header: L10n.appearance, rows: appearance),
             SettingsGroupSpec(id: "storage", header: L10n.storage, rows: [
                 row(.songCacheLimit, L10n.songCacheLimit, "cache", "space", "unlimited"),
+                row(.smartCacheWifiOnly, "Wi-Fi-only smart caching", "smart caching", "wi-fi", "cache", "battery"),
                 row(.clearSongCache, L10n.clearSongCache, "cache", "free space"),
                 row(.clearImageCache, L10n.clearImageCache, "cache", "artwork", "free space"),
             ]),

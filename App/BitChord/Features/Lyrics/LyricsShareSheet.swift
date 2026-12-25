@@ -171,10 +171,10 @@ struct LyricsShareSheet: View {
                         ShareActionButton(title: "MP4", symbol: "film", accent: false, enabled: !exportingVideo) {
                             Haptics.shared.play(.tap)
                             exportingVideo = true
-                            let exportTheme = model.theme
+                            let exportCard = card
                             Task {
-                                let url = try? await LyricsShareVideo.exportMP4(from: card)
-                                if model.theme == exportTheme {
+                                let url = try? await LyricsShareVideo.exportMP4(from: exportCard)
+                                if model.card === exportCard {
                                     exportedVideoURL = url
                                 }
                                 exportingVideo = false

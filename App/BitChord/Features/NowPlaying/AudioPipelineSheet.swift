@@ -8,7 +8,7 @@ import UIKit
 enum AudioPipelineDiagnostics {
     static func format(
         pipeline: AudioPipeline,
-        output: AudioOutputStatus.Snapshot = AudioOutputStatus.shared.current,
+        output: AudioOutputStatus.Snapshot? = nil,
         stats: NerdStats.Snapshot? = nil,
         appVersion: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0",
         build: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?",
@@ -17,16 +17,18 @@ enum AudioPipelineDiagnostics {
         var lines: [String] = [
             "BitChord \(appVersion) (\(build)) · iOS \(osVersion)",
             "Bit-exact: \(pipeline.bitExactVerdict)",
-            "Route: \(output.deviceName) (\(output.routeKind.routeName))",
         ]
-        if let hw = output.hardwareSampleRateHz {
-            lines.append("Hardware Rate: \(hw) Hz")
+        if let output {
+            lines.append("Route: \(output.deviceName) (\(output.routeKind.routeName))")
+            if let hw = output.hardwareSampleRateHz {
+                lines.append("Hardware Rate: \(hw) Hz")
+            }
+            if let ch = output.outputChannels {
+                let cap = output.maximumOutputChannels.map { " (max \($0))" } ?? ""
+                lines.append("Output Channels: \(ch)\(cap)")
+            }
+            lines.append("System Spatial Audio: \(output.systemSpatialAudioEnabled ? "On" : "Off")")
         }
-        if let ch = output.outputChannels {
-            let cap = output.maximumOutputChannels.map { " (max \($0))" } ?? ""
-            lines.append("Output Channels: \(ch)\(cap)")
-        }
-        lines.append("System Spatial Audio: \(output.systemSpatialAudioEnabled ? "On" : "Off")")
         if let stats {
             let codec = stats.mimeType ?? "unknown"
             let kbps = stats.bitrateKbps.map { "\($0) kbps" } ?? "n/a"
@@ -37,7 +39,7 @@ enum AudioPipelineDiagnostics {
             else if stats.isHiRes { lines.append("Format Flag: Hi-Res Lossless") }
             else if stats.isLossless { lines.append("Format Flag: Lossless") }
         }
-        if let bottleneck = AudioPipeline.routeBottleneck(stats: stats, output: output) {
+        if let output, let bottleneck = AudioPipeline.routeBottleneck(stats: stats, output: output) {
             lines.append("Route Limit: \(bottleneck)")
         }
         for stage in pipeline.stages {
@@ -66,11 +68,23 @@ struct AudioPipelineSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PlayerController.self) private var player: PlayerController?
+    @Environment(AppSettings.self) private var settings: AppSettings?
     @State private var copied = false
 
     private var diagnosticsText: String {
-        let stats = player.flatMap { PlayerQuality.snapshot(player: $0) }
-        return AudioPipelineDiagnostics.format(pipeline: pipeline, output: AudioOutputStatus.shared.current, stats: stats)
+        // Capture stats, output, and pipeline from one consistent instant so Copy/Share never
+        // mixes an earlier pipeline verdict with newer route or codec stats.
+        if let player, let settings {
+            let liveStats = PlayerQuality.snapshot(player: player)
+            let liveOutput = AudioOutputStatus.shared.current
+            let livePipeline = AudioPipeline.build(
+                stats: liveStats,
+                output: liveOutput,
+                dsp: PlayerPipelineWording.dspSettings(settings, signalPath: player.signalPath)
+            )
+            return AudioPipelineDiagnostics.format(pipeline: livePipeline, output: liveOutput, stats: liveStats)
+        }
+        return AudioPipelineDiagnostics.format(pipeline: pipeline)
     }
 
     var body: some View {

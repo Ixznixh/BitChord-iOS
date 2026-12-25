@@ -71,8 +71,6 @@ struct EqualizerScreen: View {
 
                 perHeadphoneAndCustomSection
 
-                portableBackupSection
-
                 // A stream that never reaches the app's tap (Dolby Atmos passthrough, or a tap the
                 // system refused) has no samples for a filter to touch. Said plainly rather than
                 // left as a control that answers every touch and changes no sound.
@@ -88,6 +86,8 @@ struct EqualizerScreen: View {
             .allowsHitTesting(enabled)
             .opacity(enabled ? 1 : 0.38)
             .animation(.easeInOut(duration: 0.22), value: enabled)
+
+            portableBackupSection
         }
         .settingsGroupList()
         .navigationTitle(L10n.equalizer)
@@ -96,7 +96,17 @@ struct EqualizerScreen: View {
         .alert("Save EQ Preset", isPresented: $savingPreset) {
             TextField("Preset name (e.g. AirPods Pro)", text: $newPresetName)
             Button(L10n.save) {
-                let gains = settings.equalizerBands.map { Double($0) }
+                let gains: [Double]
+                if settings.equalizerMode == .dynamic {
+                    let curve = EqualizerCurve.tone(
+                        x: settings.equalizerToneX,
+                        y: settings.equalizerToneY,
+                        focused: settings.equalizerFocused
+                    )
+                    gains = EqualizerMath.bandsHz.map { Double(curve.responseDb(atHz: $0)) }
+                } else {
+                    gains = settings.equalizerBands.map { Double($0) }
+                }
                 if let saved = presetStore.save(name: newPresetName, bandGainsDb: gains, preampDb: 0) {
                     Haptics.shared.play(.select)
                     backupStatus = "Saved preset \"\(saved.name)\""
@@ -124,24 +134,30 @@ struct EqualizerScreen: View {
             portableExportDoc = nil
         }
         .fileImporter(isPresented: $showPortableImporter, allowedContentTypes: [.json]) { result in
-            guard case .success(let url) = result else { return }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let data = try Data(contentsOf: url)
-                let doc = try PortableBackupDocument.decode(from: data)
-                presetStore.replaceAll(doc.customEQPresets)
-                if let mappings = doc.deviceEQPresets {
-                    presetStore.replaceDeviceMappings(mappings)
+            switch result {
+            case .failure(let error):
+                if (error as NSError).code != NSUserCancelledError {
+                    backupStatus = "Restore failed: \(error.localizedDescription)"
                 }
-                smartDJPrefs.voiceMode = doc.smartDJVoiceMode
-                smartDJPrefs.defaultVibe = doc.smartDJDefaultVibe
-                if let mood = doc.smartDJMood {
-                    smartDJPrefs.selectedMood = mood
+            case .success(let url):
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let data = try Data(contentsOf: url)
+                    let doc = try PortableBackupDocument.decode(from: data)
+                    presetStore.replaceAll(doc.customEQPresets)
+                    if let mappings = doc.deviceEQPresets {
+                        presetStore.replaceDeviceMappings(mappings)
+                    }
+                    smartDJPrefs.voiceMode = doc.smartDJVoiceMode
+                    smartDJPrefs.defaultVibe = doc.smartDJDefaultVibe
+                    if let mood = doc.smartDJMood {
+                        smartDJPrefs.selectedMood = mood
+                    }
+                    backupStatus = "Restored \(doc.customEQPresets.count) preset(s)."
+                } catch {
+                    backupStatus = "Restore failed: \(error.localizedDescription)"
                 }
-                backupStatus = "Restored \(doc.customEQPresets.count) preset(s)."
-            } catch {
-                backupStatus = "Restore failed: \(error.localizedDescription)"
             }
         }
     }

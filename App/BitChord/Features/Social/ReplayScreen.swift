@@ -2,6 +2,7 @@ import BitChordCore
 import PlaybackQueue
 import Replay
 import SwiftUI
+import UIKit
 
 // Ports ui/replay/ReplayScreen.kt and the part of MainActivity.kt that mounts it: the page washed
 // in the top song's colours under a transparent top bar titled "Replay" once scrolled; the period
@@ -55,6 +56,7 @@ struct ReplayPage: View {
     @State private var model: ReplayPageModel
     @State private var story: ReplayStoryLaunch?
     @State private var share: ReplayShareRequest?
+    @State private var calendarDay = ReplayStreaksInsights.defaultCalendar.startOfDay(for: Date())
     @State private var streaks = ReplayStreakSummary(currentStreakDays: 0, longestStreakDays: 0, activeDaysCount: 0, hourlyCounts: Array(repeating: 0, count: 24))
 
     init(source: ReplayDataSource, landingPage: ReplayStoryPage = .intro, genresAvailable: Bool = false, period: ReplayPeriod? = nil) {
@@ -93,11 +95,18 @@ struct ReplayPage: View {
             #endif
             await model.refreshWhileVisible()
         }
-        .task(id: model.shownSummary?.totalPlays) {
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            calendarDay = ReplayStreaksInsights.defaultCalendar.startOfDay(for: Date())
+        }
+        .task(id: StreakTaskKey(plays: model.shownSummary?.totalPlays, day: calendarDay)) {
             let stats = app.replayStats
+            let referenceDate = calendarDay
+            let calendar = ReplayStreaksInsights.defaultCalendar
             let computed = await Task.detached(priority: .utility) {
                 ReplayStreakCalculator.calculate(
-                    listeningDates: ReplayStreaksInsights.activeDates(from: stats.exportAll())
+                    listeningDates: ReplayStreaksInsights.activeDates(from: stats.exportAll(), calendar: calendar),
+                    referenceDate: referenceDate,
+                    calendar: calendar
                 )
             }.value
             streaks = computed
@@ -240,6 +249,11 @@ struct ReplayPage: View {
             }
             Spacer().frame(height: 20)
         }
+    }
+
+    private struct StreakTaskKey: Equatable {
+        let plays: Int?
+        let day: Date
     }
 
     // MARK: Actions
