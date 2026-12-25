@@ -473,6 +473,7 @@ struct SleepTimerPicker: View {
                 .tint(accent)
                 Button(L10n.save) {
                     Haptics.shared.play(.select)
+                    applyFade()
                     player.startSleepTimer(minutes: minutes)
                     onBack()
                 }
@@ -495,7 +496,10 @@ struct SleepTimerPicker: View {
     private func presetOption(_ minutes: Int, timer: SleepTimerState?) -> some View {
         let label: String = minutes == 60 ? L10n.oneHour : L10n.minuteCount(minutes)
         let selected: Bool = timer?.presetMinutes == minutes && timer?.afterTrack != true
-        return option(label, selected: selected) { player.startSleepTimer(minutes: minutes) }
+        return option(label, selected: selected) {
+            applyFade()
+            player.startSleepTimer(minutes: minutes)
+        }
     }
 
     private func option(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {

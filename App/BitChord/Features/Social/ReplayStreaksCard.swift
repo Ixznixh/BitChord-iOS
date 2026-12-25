@@ -14,7 +14,10 @@ enum ReplayStreaksInsights {
     }
 
     /// Extracts unique active-day dates from `ReplayStoredBucket` records (`month` = `"YYYY-MM"`).
+    /// Always interprets stored year/month/day as Gregorian while preserving the supplied calendar's time zone.
     static func activeDates(from buckets: [ReplayStoredBucket], calendar: Calendar = defaultCalendar) -> [Date] {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
         var dates: [Date] = []
         for bucket in buckets {
             let parts = bucket.month.split(separator: "-")
@@ -23,11 +26,13 @@ enum ReplayStreaksInsights {
                   let month = Int(parts[1]) else { continue }
             for (day, ms) in bucket.days where ms > 0 {
                 var components = DateComponents()
+                components.calendar = gregorian
+                components.timeZone = gregorian.timeZone
                 components.year = year
                 components.month = month
                 components.day = day
                 components.hour = 12
-                if let date = calendar.date(from: components) {
+                if let date = gregorian.date(from: components) {
                     dates.append(date)
                 }
             }

@@ -173,7 +173,8 @@ enum LyricsShareCard {
                               font: brandFont, color: brandInk, alignRight: true)
             ReplayPoster.drawLogo(
                 right: layout.width - layout.margin - ReplayPoster.measure(brand, font: brandFont) - layout.logoGap,
-                baseline: layout.headerBaseline
+                baseline: layout.headerBaseline,
+                tint: brandInk
             )
 
             // ── The passage ───────────────────────────────────────────────────────────────────

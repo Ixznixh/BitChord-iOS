@@ -488,8 +488,14 @@ final class AppModel {
             guard let resolver = self?.streamResolver else { return }
             Task { await resolver.invalidateForPreferenceChange() }
         })
-        trackers.append(ChangeTracker.track({ AudioOutputStatus.shared.current.activeDeviceId }) { [weak self] deviceID in
-            self?.applyAutoEQIfNeeded(forDeviceID: deviceID)
+        trackers.append(ChangeTracker.track({ [player] in
+            AutoEQKey(
+                deviceID: AudioOutputStatus.shared.current.activeDeviceId,
+                isSpatial: player.signalPath == .spatialPassthrough
+            )
+        }) { [weak self] key in
+            guard !key.isSpatial else { return }
+            self?.applyAutoEQIfNeeded(forDeviceID: key.deviceID)
         })
         if let audioCache { _ = audioCache.followLimit(of: settings) }
         // The settings switch: off deletes the log file, on starts a fresh one.
@@ -539,8 +545,16 @@ final class AppModel {
                     isInForeground: self?.isInForeground == true,
                     isCellularOrConstrained: constrainedOrCellular
                 )
+                let smartCacheAllowed = !SmartCachePolicy.shared.wifiOnlySmartCache
+                    || SmartCachePolicy.allowsBackgroundCaching(
+                        isOnWifi: !constrainedOrCellular,
+                        isCharging: false,
+                        lowPower: PowerProfile.shared.isLowPowerModeEnabled,
+                        thermalState: PowerProfile.shared.thermalState,
+                        wifiOnly: true
+                    )
                 return (
-                    powerAllowed && CanvasPolicy.isAllowed(
+                    powerAllowed && smartCacheAllowed && CanvasPolicy.isAllowed(
                         animatedCanvas: appSettings.animatedCanvas,
                         canvasOverCellular: appSettings.canvasOverCellular,
                         network: net
@@ -614,6 +628,11 @@ final class AppModel {
     }
 
     // MARK: - Per-headphone EQ Auto-Switch
+
+    private struct AutoEQKey: Equatable {
+        let deviceID: String?
+        let isSpatial: Bool
+    }
 
     func applyAutoEQIfNeeded(forDeviceID deviceID: String?) {
         let store = CustomEqualizerPresetStore.shared

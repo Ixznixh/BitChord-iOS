@@ -17,6 +17,7 @@ import UniformTypeIdentifiers
 
 /// The app's own equaliser (`AppRoute.equalizer`, from Settings › Playback › Equalizer).
 struct EqualizerScreen: View {
+    @Environment(AppModel.self) private var app: AppModel?
     @Environment(AppSettings.self) private var settings
     @Environment(PlayerController.self) private var player
     @State private var pickingPreset = false
@@ -152,7 +153,11 @@ struct EqualizerScreen: View {
                     smartDJPrefs.voiceMode = doc.smartDJVoiceMode
                     smartDJPrefs.defaultVibe = doc.smartDJDefaultVibe
                     if let mood = doc.smartDJMood {
-                        smartDJPrefs.selectedMood = mood
+                        if let app {
+                            app.selectSmartDJMood(mood)
+                        } else {
+                            smartDJPrefs.selectedMood = mood
+                        }
                     }
                     backupStatus = "Restored \(doc.customEQPresets.count) preset(s)."
                 } catch {
