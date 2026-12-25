@@ -20,6 +20,8 @@ public actor StreamResolver {
         /// The playback ceiling in force right now, read at the start of each resolve
         /// (Android: `AppSettings.effectiveAudioQuality.maxKbps`).
         public var playbackCeilingKbps: @Sendable () -> Int = { Int.max }
+        /// When true, prefers real Dolby Atmos / E-AC-3 / multichannel formats before stereo AAC.
+        public var preferDolby: @Sendable () -> Bool = { false }
         /// `hl` for requests (Android: `Innertube.currentLanguage`).
         public var language: @Sendable () -> String = { "en" }
         /// Whether the signed-in account has YouTube Premium audio enabled.
@@ -337,7 +339,10 @@ public actor StreamResolver {
 
     private func resolveUncached(_ videoId: String, generation: Int) async throws -> ResolvedYouTubeStream {
         let started = now()
-        let selection = StreamSelection.playback(maxKbps: configuration.playbackCeilingKbps())
+        let selection = StreamSelection.playback(
+            maxKbps: configuration.playbackCeilingKbps(),
+            preferDolby: configuration.preferDolby()
+        )
         if let delay = configuration.hedgeDelay,
            let stream = await hedgedFirst(videoId, selection: selection, delay: delay) {
             return stream

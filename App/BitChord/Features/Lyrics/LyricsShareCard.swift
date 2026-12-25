@@ -110,16 +110,18 @@ enum LyricsShareCard {
         var request: LyricsShareRequest
         var story: Bool
         var cover: UIImage?
+        var theme: LyricsShareTheme = .artwork
     }
 
     /// Loads the sleeve the card carries, then draws the card off the main thread.
     static func render(request: LyricsShareRequest, story: Bool,
+                       theme: LyricsShareTheme = .artwork,
                        loader: @escaping @Sendable (String) async -> UIImage? = ReplayPoster.loadCover) async -> UIImage {
         var cover: UIImage?
         if let url = request.artworkUrl {
             cover = await loader(url)
         }
-        let content = Content(request: request, story: story, cover: cover)
+        let content = Content(request: request, story: story, cover: cover, theme: theme)
         return await Task.detached(priority: .userInitiated) { draw(content) }.value
     }
 
@@ -133,6 +135,9 @@ enum LyricsShareCard {
         // down only as far as the ladder goes — past that the frame gives rather than the type does.
         let plan = fittest(content.request.lines)
         let cardHeight = layout.cardHeight(contentHeight: plan.content, story: content.story)
+        let primaryInk = content.theme == .artwork ? UIColor.white : UIColor(content.theme.foregroundColor)
+        let secondaryInk = content.theme == .artwork ? ReplayPoster.white(0x99) : UIColor(content.theme.secondaryForegroundColor)
+        let brandInk = content.theme == .artwork ? ReplayPoster.white(0xE6) : primaryInk.withAlphaComponent(0.9)
 
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -140,7 +145,23 @@ enum LyricsShareCard {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: layout.width, height: cardHeight), format: format)
         return renderer.image { context in
             let cg = context.cgContext
-            ReplayPoster.drawBackdrop(cg, lead: content.cover, hue: 0, height: cardHeight)
+            if content.theme == .artwork {
+                ReplayPoster.drawBackdrop(cg, lead: content.cover, hue: 0, height: cardHeight)
+            } else {
+                let cgColors = content.theme.gradientColors.map { UIColor($0).cgColor } as CFArray
+                let space = CGColorSpaceCreateDeviceRGB()
+                if let gradient = CGGradient(colorsSpace: space, colors: cgColors, locations: nil) {
+                    cg.drawLinearGradient(
+                        gradient,
+                        start: .zero,
+                        end: CGPoint(x: layout.width, y: cardHeight),
+                        options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+                    )
+                } else {
+                    cg.setFillColor(UIColor(content.theme.gradientColors.first ?? .black).cgColor)
+                    cg.fill(CGRect(x: 0, y: 0, width: layout.width, height: cardHeight))
+                }
+            }
 
             // ── Header ────────────────────────────────────────────────────────────────────────
             // The mark alone, at the top right — the same one the Replay carries, so two of these
@@ -149,7 +170,7 @@ enum LyricsShareCard {
             let brandFont = ReplayPoster.heading(46)
             let brand = layout.brand
             ReplayPoster.text(brand, x: layout.width - layout.margin, baseline: layout.headerBaseline,
-                              font: brandFont, color: ReplayPoster.white(0xE6), alignRight: true)
+                              font: brandFont, color: brandInk, alignRight: true)
             ReplayPoster.drawLogo(
                 right: layout.width - layout.margin - ReplayPoster.measure(brand, font: brandFont) - layout.logoGap,
                 baseline: layout.headerBaseline
@@ -167,8 +188,9 @@ enum LyricsShareCard {
                 let x = row.centered
                     ? (layout.width - ReplayPoster.measure(row.text, font: row.font, tracking: row.tracking)) / 2
                     : layout.margin
+                let rowColor = row.isGap ? secondaryInk : (row.color == .white ? primaryInk : secondaryInk)
                 ReplayPoster.text(row.text, x: x, baseline: baseline, font: row.font,
-                                  color: row.color, tracking: row.tracking)
+                                  color: rowColor, tracking: row.tracking)
                 y += row.gapBefore + row.height
             }
 
@@ -181,10 +203,10 @@ enum LyricsShareCard {
             let room = layout.width - layout.margin - textX
             let title = ReplayPoster.body(50, bold: true)
             ReplayPoster.text(ReplayPoster.ellipsised(content.request.song.title, font: title, width: room),
-                              x: textX, baseline: thumbY + 74, font: title, color: .white)
+                              x: textX, baseline: thumbY + 74, font: title, color: primaryInk)
             let artist = ReplayPoster.body(42)
             ReplayPoster.text(ReplayPoster.ellipsised(content.request.song.artist, font: artist, width: room),
-                              x: textX, baseline: thumbY + 132, font: artist, color: ReplayPoster.white(0x99))
+                              x: textX, baseline: thumbY + 132, font: artist, color: secondaryInk)
         }
     }
 

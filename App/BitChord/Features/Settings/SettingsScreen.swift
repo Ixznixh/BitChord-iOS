@@ -41,6 +41,9 @@ struct SettingsScreen: View {
     @State private var exportMonths = 0
     @State private var showExporter = false
     @State private var showImporter = false
+    @State private var smartCache = SmartCachePolicy.shared
+    @State private var artworkCacheBytes: Int64 = 0
+    @State private var audioCacheBytes: Int64 = 0
 
     var body: some View {
         let search = SettingsSearch(query)
@@ -76,6 +79,7 @@ struct SettingsScreen: View {
                 // The version line is the page's colophon, not a setting: it goes when the list is
                 // narrowed to a few rows.
                 if search.isBlank {
+                    smartCacheSection
                     Section {
                         SettingsColophon()
                             .padding(.top, 8)
@@ -98,6 +102,17 @@ struct SettingsScreen: View {
         .navigationBarTitleDisplayMode(.large)
         .navigationDestination(isPresented: $openingSpotifyCanvas) { SpotifyCanvasSetupScreen() }
         .task {
+            let cachesURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            if let cachesURL {
+                let sizes = await Task.detached(priority: .utility) {
+                    (
+                        SmartCachePolicy.directorySize(at: cachesURL.appendingPathComponent("Artwork", isDirectory: true)),
+                        SmartCachePolicy.directorySize(at: cachesURL.appendingPathComponent("AudioCache", isDirectory: true))
+                    )
+                }.value
+                artworkCacheBytes = sizes.0
+                audioCacheBytes = sizes.1
+            }
             for await status in app.network.statusUpdates() {
                 metered = status.isMetered
             }
@@ -161,6 +176,26 @@ struct SettingsScreen: View {
 
     private var backup: SettingsBackup {
         SettingsBackup(settings: settings, stats: app.replayStats, searchHistory: app.searchHistory)
+    }
+
+    @ViewBuilder
+    private var smartCacheSection: some View {
+        @Bindable var smartCache = smartCache
+        let conserve = PowerProfile.shared.shouldConserveBattery
+        SettingsGroup(header: "Smart Caching & Storage",
+                      footer: conserve ? "Battery saver or thermal limit is active — background caching is paused." : "Caches liked and recent tracks in the background when conditions allow.") {
+            SettingsToggleRow(symbol: "wifi.circle", title: "Wi-Fi-only smart caching", isOn: $smartCache.wifiOnlySmartCache)
+            SettingsRow(symbol: "waveform.circle", title: "Audio cache (on disk)") {
+                Text(SmartCachePolicy.formatBytes(audioCacheBytes))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            SettingsRow(symbol: "photo.circle", title: "Artwork cache (on disk)") {
+                Text(SmartCachePolicy.formatBytes(artworkCacheBytes))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        }
     }
 
     private static func read(_ url: URL) throws -> Data {

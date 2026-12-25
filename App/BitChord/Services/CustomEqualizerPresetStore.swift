@@ -50,12 +50,21 @@ public enum HeadphoneTuningProfile: String, CaseIterable, Identifiable, Sendable
 final class CustomEqualizerPresetStore {
     static let shared = CustomEqualizerPresetStore()
     private static let storageKey = "custom_equalizer_presets_v1"
+    private static let deviceMapKey = "custom_equalizer_device_map_v1"
+    private static let autoSwitchKey = "custom_equalizer_auto_switch_v1"
 
     private let defaults: UserDefaults
     private(set) var presets: [CustomEqualizerPreset] = []
+    /// Maps an `AudioOutputStatus.Snapshot.activeDeviceId` UID to a saved preset's UUID.
+    private(set) var devicePresetMap: [String: UUID] = [:]
+    /// Automatically applies the assigned EQ preset when the active output device changes.
+    var autoSwitchEnabled: Bool {
+        didSet { defaults.set(autoSwitchEnabled, forKey: Self.autoSwitchKey) }
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        self.autoSwitchEnabled = defaults.object(forKey: Self.autoSwitchKey) as? Bool ?? true
         load()
     }
 
@@ -65,7 +74,15 @@ final class CustomEqualizerPresetStore {
         guard !trimmed.isEmpty, !bandGainsDb.isEmpty else { return nil }
         let preset = CustomEqualizerPreset(name: trimmed, bandGainsDb: bandGainsDb, preampDb: preampDb)
         if let idx = presets.firstIndex(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) {
-            presets[idx] = preset
+            let previousID = presets[idx].id
+            presets[idx] = CustomEqualizerPreset(
+                id: previousID,
+                name: preset.name,
+                bandGainsDb: preset.bandGainsDb,
+                preampDb: preset.preampDb
+            )
+            persist()
+            return presets[idx]
         } else {
             presets.append(preset)
         }
@@ -75,25 +92,82 @@ final class CustomEqualizerPresetStore {
 
     func delete(id: UUID) {
         presets.removeAll { $0.id == id }
+        devicePresetMap = devicePresetMap.filter { $0.value != id }
         persist()
     }
 
     func replaceAll(_ items: [CustomEqualizerPreset]) {
         presets = items
+        let validIDs = Set(items.map(\.id))
+        devicePresetMap = devicePresetMap.filter { validIDs.contains($0.value) }
         persist()
     }
 
-    private func load() {
-        guard let data = defaults.data(forKey: Self.storageKey),
-              let decoded = try? JSONDecoder().decode([CustomEqualizerPreset].self, from: data) else {
-            presets = []
-            return
+    func assign(presetID: UUID?, toDeviceID deviceID: String) {
+        let trimmed = deviceID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let presetID, presets.contains(where: { $0.id == presetID }) {
+            devicePresetMap[trimmed] = presetID
+        } else {
+            devicePresetMap.removeValue(forKey: trimmed)
         }
-        presets = decoded
+        persist()
+    }
+
+    func replaceDeviceMappings(_ mappings: [String: UUID]) {
+        let validIDs = Set(presets.map(\.id))
+        devicePresetMap = mappings.filter { !$0.key.isEmpty && validIDs.contains($0.value) }
+        persist()
+    }
+
+    func preset(forDeviceID deviceID: String) -> CustomEqualizerPreset? {
+        guard let id = devicePresetMap[deviceID] else { return nil }
+        return presets.first { $0.id == id }
+    }
+
+    /// Converts a stored curve (7-band or 10-band) to the app's 7-band `[Float]` slider layout.
+    static func sevenBandFloats(from gains: [Double]) -> [Float] {
+        guard !gains.isEmpty else { return Array(repeating: 0, count: 7) }
+        if gains.count == 7 {
+            return gains.map { Float(max(-12, min(12, $0))) }
+        }
+        if gains.count == 1 {
+            let value = Float(max(-12, min(12, gains[0])))
+            return Array(repeating: value, count: 7)
+        }
+        let last = gains.count - 1
+        return (0..<7).map { index in
+            let position = Double(index) * Double(last) / 6.0
+            let low = Int(position.rounded(.down))
+            let high = min(low + 1, last)
+            let fraction = position - Double(low)
+            let interpolated = gains[low] + (gains[high] - gains[low]) * fraction
+            return Float(max(-12, min(12, interpolated)))
+        }
+    }
+
+    private func load() {
+        if let data = defaults.data(forKey: Self.storageKey),
+           let decoded = try? JSONDecoder().decode([CustomEqualizerPreset].self, from: data) {
+            presets = decoded
+        } else {
+            presets = []
+        }
+        if let data = defaults.data(forKey: Self.deviceMapKey),
+           let decoded = try? JSONDecoder().decode([String: UUID].self, from: data) {
+            let validIDs = Set(presets.map(\.id))
+            devicePresetMap = decoded.filter { validIDs.contains($0.value) }
+        } else {
+            devicePresetMap = [:]
+        }
     }
 
     private func persist() {
-        guard let data = try? JSONEncoder().encode(presets) else { return }
-        defaults.set(data, forKey: Self.storageKey)
+        if let data = try? JSONEncoder().encode(presets) {
+            defaults.set(data, forKey: Self.storageKey)
+        }
+        if let mapData = try? JSONEncoder().encode(devicePresetMap) {
+            defaults.set(mapData, forKey: Self.deviceMapKey)
+        }
     }
 }

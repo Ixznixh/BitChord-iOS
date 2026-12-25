@@ -1,8 +1,10 @@
 import Foundation
 import PlaybackQueue
+import SwiftUI
+import UniformTypeIdentifiers
 
-/// Zero-cost portable backup payload (Files / iCloud Drive document export) for user EQ presets
-/// and Smart DJ preferences. Requires no paid entitlements or Google Drive OAuth.
+/// Zero-cost portable backup payload (Files / iCloud Drive document export) for user EQ presets,
+/// per-headphone device mappings, and Smart DJ preferences. Requires no paid entitlements or OAuth.
 struct PortableBackupDocument: Codable, Equatable, Sendable {
     static let currentSchemaVersion = 1
 
@@ -11,19 +13,25 @@ struct PortableBackupDocument: Codable, Equatable, Sendable {
     var customEQPresets: [CustomEqualizerPreset]
     var smartDJVoiceMode: SmartDJVoiceMode
     var smartDJDefaultVibe: SmartDJVibe
+    var deviceEQPresets: [String: UUID]?
+    var smartDJMood: SmartDJMood?
 
     init(
         schemaVersion: Int = currentSchemaVersion,
         exportedAt: Date = Date(),
         customEQPresets: [CustomEqualizerPreset],
         smartDJVoiceMode: SmartDJVoiceMode,
-        smartDJDefaultVibe: SmartDJVibe
+        smartDJDefaultVibe: SmartDJVibe,
+        deviceEQPresets: [String: UUID]? = nil,
+        smartDJMood: SmartDJMood? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.exportedAt = exportedAt
         self.customEQPresets = customEQPresets
         self.smartDJVoiceMode = smartDJVoiceMode
         self.smartDJDefaultVibe = smartDJDefaultVibe
+        self.deviceEQPresets = deviceEQPresets
+        self.smartDJMood = smartDJMood
     }
 
     func encodedJSON() throws -> Data {
@@ -43,5 +51,23 @@ struct PortableBackupDocument: Codable, Equatable, Sendable {
             )
         }
         return decoded
+    }
+}
+
+/// SwiftUI `FileDocument` wrapper for exporting/importing `PortableBackupDocument` via Files.
+struct PortableBackupFileDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        self.data = configuration.file.regularFileContents ?? Data()
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
     }
 }

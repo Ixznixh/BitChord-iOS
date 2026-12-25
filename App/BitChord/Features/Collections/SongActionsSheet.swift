@@ -359,6 +359,13 @@ struct SleepTimerPicker: View {
 
     @Environment(PlayerController.self) private var player
     @State private var customMinutes: Double = Double(SleepTimer.presets.first ?? 15)
+    @State private var fadeSeconds: Int = {
+        if let stored = UserDefaults.standard.object(forKey: "sleep_timer_fade_seconds_v1") as? Int,
+           SleepTimer.fadeOptionsSeconds.contains(stored) {
+            return stored
+        }
+        return 30
+    }()
 
     var body: some View {
         let timer = player.sleepTimer
@@ -367,12 +374,39 @@ struct SleepTimerPicker: View {
                 SheetPanelHeader(title: L10n.sleepTimer, subtitle: subtitle(timer), onBack: onBack)
             }
             SheetDivider(color: divider)
-            option(L10n.afterThisSong, selected: timer?.afterTrack == true) {
+            Button {
+                Haptics.shared.play(.select)
+                applyFade()
                 player.startSleepTimerAfterTrack()
+                onBack()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "music.note")
+                        .font(.subheadline.weight(.semibold))
+                    Text(L10n.afterThisSong)
+                        .font(CollectionsType.body.weight(.semibold))
+                    Spacer()
+                    if timer?.afterTrack == true {
+                        Image(systemName: "checkmark")
+                            .font(.subheadline.weight(.bold))
+                    }
+                }
+                .foregroundStyle(timer?.afterTrack == true ? Color.black : Color.primary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 11)
+                .background(
+                    Capsule().fill(timer?.afterTrack == true ? accent : Color.primary.opacity(0.08))
+                )
             }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .accessibilityIdentifier("sleepTimer.afterSong")
             ForEach(SleepTimerRequest.presetMinutes, id: \.self) { minutes in
                 presetOption(minutes, timer: timer)
             }
+            SheetDivider(color: divider)
+            fadeOutRow
             SheetDivider(color: divider)
             customDurationRow
             if timer != nil {
@@ -384,6 +418,32 @@ struct SleepTimerPicker: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sheet.sleepTimer")
+    }
+
+    private var fadeOutRow: some View {
+        HStack {
+            Text("Fade-out")
+                .font(CollectionsType.body)
+            Spacer()
+            Picker("Fade-out", selection: $fadeSeconds) {
+                ForEach(SleepTimer.fadeOptionsSeconds, id: \.self) { seconds in
+                    Text(seconds == 0 ? "Off" : "\(seconds)s").tag(seconds)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 180)
+            .onChange(of: fadeSeconds) { _, newValue in
+                Haptics.shared.play(.select)
+                UserDefaults.standard.set(newValue, forKey: "sleep_timer_fade_seconds_v1")
+                applyFade()
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 10)
+    }
+
+    private func applyFade() {
+        player.queue.sleepTimer?.fadeDurationMs = Int64(fadeSeconds) * 1_000
     }
 
     private func subtitle(_ timer: SleepTimerState?) -> String {

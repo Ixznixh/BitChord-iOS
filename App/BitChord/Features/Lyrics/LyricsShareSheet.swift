@@ -19,15 +19,26 @@ import UIKit
 final class LyricsShareModel {
     private(set) var card: UIImage?
     private(set) var story = false
+    private(set) var theme: LyricsShareTheme = .artwork
     private(set) var failed = false
     private(set) var saved = false
     private(set) var saving = false
 
-    @ObservationIgnored private let draw: (Bool) async -> UIImage?
+    @ObservationIgnored private let draw: (Bool, LyricsShareTheme) async -> UIImage?
     @ObservationIgnored private let saver: ReplayPhotoSaver
 
-    init(story: Bool = false, draw: @escaping (Bool) async -> UIImage?, saver: @escaping ReplayPhotoSaver = ReplayPhotos.live) {
+    convenience init(story: Bool = false, draw: @escaping (Bool) async -> UIImage?, saver: @escaping ReplayPhotoSaver = ReplayPhotos.live) {
+        self.init(story: story, theme: .artwork, draw: { s, _ in await draw(s) }, saver: saver)
+    }
+
+    init(
+        story: Bool = false,
+        theme: LyricsShareTheme = .artwork,
+        draw: @escaping (Bool, LyricsShareTheme) async -> UIImage?,
+        saver: @escaping ReplayPhotoSaver = ReplayPhotos.live
+    ) {
         self.story = story
+        self.theme = theme
         self.draw = draw
         self.saver = saver
     }
@@ -49,7 +60,7 @@ final class LyricsShareModel {
         card = nil
         failed = false
         saved = false
-        if let image = await draw(story) {
+        if let image = await draw(story, theme) {
             card = image
         } else {
             failed = true
@@ -61,6 +72,12 @@ final class LyricsShareModel {
     func toggleStory() async {
         guard canToggleStory else { return }
         story.toggle()
+        await render()
+    }
+
+    func selectTheme(_ newTheme: LyricsShareTheme) async {
+        guard !saving, newTheme != theme else { return }
+        theme = newTheme
         await render()
     }
 
@@ -80,8 +97,8 @@ struct LyricsShareSheet: View {
 
     init(request: LyricsShareRequest, saver: @escaping ReplayPhotoSaver = ReplayPhotos.live) {
         self.request = request
-        _model = State(initialValue: LyricsShareModel(draw: { story in
-            await LyricsShareCard.render(request: request, story: story)
+        _model = State(initialValue: LyricsShareModel(draw: { story, theme in
+            await LyricsShareCard.render(request: request, story: story, theme: theme)
         }, saver: saver))
     }
 
@@ -95,8 +112,11 @@ struct LyricsShareSheet: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
+            themePicker
+                .padding(.top, 12)
+
             preview
-                .padding(.top, 16)
+                .padding(.top, 12)
 
             // Android's story toggle is the same `ShareAction` as Save and Share, full width: the
             // three things you can do to the picture read as one set, and it is only live once
@@ -180,6 +200,44 @@ struct LyricsShareSheet: View {
             .overlay { previewContent }
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .frame(maxWidth: .infinity)
+    }
+
+    private var themePicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(LyricsShareTheme.allCases) { theme in
+                    let selected = model.theme == theme
+                    Button {
+                        Haptics.shared.play(.select)
+                        exportedVideoURL = nil
+                        Task { await model.selectTheme(theme) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(LinearGradient(colors: theme.gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                                .frame(width: 14, height: 14)
+                                .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 0.75))
+                            Text(theme.rawValue)
+                                .font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .foregroundStyle(selected ? Color.primary : Color.secondary)
+                        .background(
+                            Capsule()
+                                .fill(selected ? Color(.tertiarySystemFill) : Color(.secondarySystemFill).opacity(0.5))
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(selected ? Color.primary.opacity(0.35) : Color.clear, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.saving)
+                    .accessibilityIdentifier("lyricsShare.theme.\(theme.rawValue.lowercased())")
+                }
+            }
+        }
     }
 
     private var previewRatio: CGFloat {

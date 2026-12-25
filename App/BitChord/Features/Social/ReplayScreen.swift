@@ -55,6 +55,7 @@ struct ReplayPage: View {
     @State private var model: ReplayPageModel
     @State private var story: ReplayStoryLaunch?
     @State private var share: ReplayShareRequest?
+    @State private var streaks = ReplayStreakSummary(currentStreakDays: 0, longestStreakDays: 0, activeDaysCount: 0, hourlyCounts: Array(repeating: 0, count: 24))
 
     init(source: ReplayDataSource, landingPage: ReplayStoryPage = .intro, genresAvailable: Bool = false, period: ReplayPeriod? = nil) {
         self.landingPage = landingPage
@@ -91,6 +92,15 @@ struct ReplayPage: View {
             if let request = SocialDebugLaunch.sharePage { share = request }
             #endif
             await model.refreshWhileVisible()
+        }
+        .task(id: model.shownSummary?.totalPlays) {
+            let stats = app.replayStats
+            let computed = await Task.detached(priority: .utility) {
+                ReplayStreakCalculator.calculate(
+                    listeningDates: ReplayStreaksInsights.activeDates(from: stats.exportAll())
+                )
+            }.value
+            streaks = computed
         }
         .fullScreenCover(item: $story) { launch in
             if let summary = model.shownSummary {
@@ -207,6 +217,7 @@ struct ReplayPage: View {
         }
 
         ReplayHabits(summary: summary, ink: ink)
+        ReplayStreaksCard(summary: summary, streaks: streaks, ink: ink)
         ReplayActionRow(symbol: "square.and.arrow.up", title: L10n.shareMyReplay, ink: ink) {
             share = ReplayShareRequest(page: nil)
         }

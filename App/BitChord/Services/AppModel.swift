@@ -459,6 +459,7 @@ final class AppModel {
             network.map { $0.status.interface?.rawValue ?? "offline" }
         }
         configuration.playbackCeilingKbps = { ceiling.effectiveQuality.maxKbps ?? Int.max }
+        configuration.preferDolby = { Self.atmosSetting.value && DeviceCodecs.shared.playsDolbyAtmos }
         configuration.language = { InnerTubeLocale.currentLanguage() }
         configuration.premiumAudio = { await AppSettings.shared.youtubePremiumAudio }
         return configuration
@@ -483,6 +484,9 @@ final class AppModel {
         })
         Self.atmosSetting.value = settings.dolbyAtmos
         trackers.append(ChangeTracker.track({ [settings] in settings.dolbyAtmos }) { on in Self.atmosSetting.value = on })
+        trackers.append(ChangeTracker.track({ AudioOutputStatus.shared.current.activeDeviceId }) { [weak self] deviceID in
+            self?.applyAutoEQIfNeeded(forDeviceID: deviceID)
+        })
         if let audioCache { _ = audioCache.followLimit(of: settings) }
         // The settings switch: off deletes the log file, on starts a fresh one.
         trackers.append(ChangeTracker.track({ [settings] in settings.keepDiagnosticLog }, initial: false) { on in
@@ -605,6 +609,19 @@ final class AppModel {
         if player.currentSong != nil { engine.refreshNowPlaying() }
     }
 
+    // MARK: - Per-headphone EQ Auto-Switch
+
+    func applyAutoEQIfNeeded(forDeviceID deviceID: String?) {
+        let store = CustomEqualizerPresetStore.shared
+        guard store.autoSwitchEnabled,
+              let deviceID, !deviceID.isEmpty,
+              let preset = store.preset(forDeviceID: deviceID),
+              player.signalPath != .spatialPassthrough else { return }
+        settings.equalizerEnabled = true
+        settings.equalizerMode = .manual
+        settings.equalizerBands = CustomEqualizerPresetStore.sevenBandFloats(from: preset.bandGainsDb)
+    }
+
     // MARK: - Smart DJ (on-device, isolated from playback)
 
     func toggleSmartDJ() {
@@ -620,6 +637,19 @@ final class AppModel {
             return
         }
         guard queue.smartDJAvailable else { return }
+        startSmartDJ(mood: SmartDJPreferences.shared.selectedMood)
+    }
+
+    func selectSmartDJMood(_ mood: SmartDJMood) {
+        SmartDJPreferences.shared.selectedMood = mood
+        guard queue.smartDJAvailable else { return }
+        if queue.smartDJEnabled {
+            startSmartDJ(mood: mood, announceMood: true)
+        }
+    }
+
+    private func startSmartDJ(mood: SmartDJMood, announceMood: Bool = false) {
+        smartDJPreparation?.cancel()
         smartDJPreparing = true
         let stats = replayStats
         let likedOverrides = likeState.overrides
@@ -630,14 +660,19 @@ final class AppModel {
                 let combined = month.isEmpty ? allTime : (month + allTime)
                 var seen = Set<String>()
                 let deduped = combined.filter { seen.insert($0.videoId).inserted }
-                let liked = deduped.filter { likedOverrides[$0.videoId] == .like }
-                let others = deduped.filter { likedOverrides[$0.videoId] != .like }
+                let moodMatched = mood == .all ? deduped : deduped.filter { mood.matches(song: $0) }
+                let pool = moodMatched.isEmpty ? deduped : moodMatched
+                let liked = pool.filter { likedOverrides[$0.videoId] == .like }
+                let others = pool.filter { likedOverrides[$0.videoId] != .like }
                 return Array((liked + others).prefix(30))
             }.value
             guard !Task.isCancelled, let self else { return }
             self.smartDJPreparing = false
             self.smartDJPreparation = nil
             self.queue.setSmartDJEnabled(true, history: history)
+            if announceMood {
+                self.handleSmartDJAnnouncement(mood.announcementText)
+            }
         }
     }
 

@@ -28,6 +28,12 @@ public final class SleepTimer {
     /// Fade-out window before the sleep timer pauses, in milliseconds.
     nonisolated public static let fadeOutDurationMs: Int64 = 30_000
 
+    /// User-selectable fade-out durations in seconds (`0` disables fade-out).
+    nonisolated public static let fadeOptionsSeconds = [0, 15, 30]
+
+    /// Configured fade-out window for the active sleep timer, in milliseconds.
+    public var fadeDurationMs: Int64 = SleepTimer.fadeOutDurationMs
+
     /// Custom duration in minutes for a slider fraction in `0...1`.
     nonisolated public static func minutesAt(fraction: Float) -> Int {
         let clamped = min(max(fraction, 0), 1)
