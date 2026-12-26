@@ -354,6 +354,15 @@ public actor StreamResolver {
     static let embeddedWarmUpInterval: TimeInterval = 1.5
 
     private func resolveUncached(_ videoId: String, preferDolby: Bool, generation: Int) async throws -> ResolvedYouTubeStream {
+        do {
+            return try await resolveWithPreference(videoId, preferDolby: preferDolby, generation: generation)
+        } catch StreamResolutionError.noPlayableStream where preferDolby {
+            streamLog.warning("Dolby/multichannel walk failed for \(videoId, privacy: .public); retrying with stereo AAC")
+            return try await resolveWithPreference(videoId, preferDolby: false, generation: generation)
+        }
+    }
+
+    private func resolveWithPreference(_ videoId: String, preferDolby: Bool, generation: Int) async throws -> ResolvedYouTubeStream {
         let started = now()
         let selection = StreamSelection.playback(
             maxKbps: configuration.playbackCeilingKbps(),

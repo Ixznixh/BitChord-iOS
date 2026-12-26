@@ -115,5 +115,6 @@ final class DolbySelectionTests: XCTestCase {
         """)
         XCTAssertEqual(StreamSelection.playback(maxKbps: 128, preferDolby: true).pick(from: formats)?.itag, 140)
         XCTAssertEqual(StreamSelection.playback(maxKbps: 384, preferDolby: true).pick(from: formats)?.itag, 328)
+        XCTAssertEqual(StreamSelection.playback(maxKbps: .max, preferDolby: false).pick(from: formats)?.itag, 140)
     }
 }

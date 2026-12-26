@@ -302,10 +302,17 @@ enum StreamSelection: Equatable, Sendable {
     /// carry a `url` or a `signatureCipher` count; SABR-only answers have neither.
     func pick(from formats: [PlayerResponse.Format]) -> PlayerResponse.Format? {
         let usable = formats.filter { accepts($0) && ($0.url != nil || $0.signatureCipher != nil || $0.cipher != nil) }
-        if case .playback(let maxKbps, let preferDolby) = self, preferDolby {
-            let multichannelWithinBudget = usable.filter { $0.isDolbyOrMultichannel && $0.kbps <= maxKbps }
-            if let preferred = multichannelWithinBudget.max(by: { $0.kbps < $1.kbps }) {
-                return preferred
+        if case .playback(let maxKbps, let preferDolby) = self {
+            if preferDolby {
+                let multichannelWithinBudget = usable.filter { $0.isDolbyOrMultichannel && $0.kbps <= maxKbps }
+                if let preferred = multichannelWithinBudget.max(by: { $0.kbps < $1.kbps }) {
+                    return preferred
+                }
+            } else {
+                let stereo = usable.filter { !$0.isDolbyOrMultichannel }
+                if let preferred = underCeiling(stereo.map { (kbps: $0.kbps, value: $0) }, maxKbps: maxKbps) {
+                    return preferred
+                }
             }
         }
         return underCeiling(usable.map { (kbps: $0.kbps, value: $0) }, maxKbps: maxKbps)
