@@ -214,14 +214,14 @@ public enum AudioRouting {
         return label(for: active, accountName: accountName)
     }
 
-    /// "Kushagra’s Phone" when the account has a name, "This phone" otherwise.
+    /// "Kushagra’s iPhone" when the account has a name, "This iPhone" otherwise.
     public static func phoneLabel(accountName: String?) -> String {
         let first = accountName?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .split(whereSeparator: \.isWhitespace)
             .first
-        if let first, !first.isEmpty { return "\(first)’s Phone" }
-        return "This phone"
+        if let first, !first.isEmpty { return "\(first)’s iPhone" }
+        return "This iPhone"
     }
 
     /// Lowest first: which of several ports for one device to keep.

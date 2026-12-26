@@ -1233,7 +1233,7 @@ enum L10n {
     static var personal: String { tr("personal") }
     /// %1$s’s iPad
     static func personalIpad(_ a1: String) -> String { String(format: tr("personal_ipad"), locale: LanguageBundle.locale, a1) }
-    /// %1$s’s Phone
+    /// %1$s’s iPhone
     static func personalPhone(_ a1: String) -> String { String(format: tr("personal_phone"), locale: LanguageBundle.locale, a1) }
     /// Get personalized recommendations for you
     static var personalizedRecommendations: String { tr("personalized_recommendations") }
@@ -1979,7 +1979,7 @@ enum L10n {
     static var thisIpad: String { tr("this_ipad") }
     /// This month
     static var thisMonth: String { tr("this_month") }
-    /// This phone
+    /// This iPhone
     static var thisPhone: String { tr("this_phone") }
     /// This year
     static var thisYear: String { tr("this_year") }

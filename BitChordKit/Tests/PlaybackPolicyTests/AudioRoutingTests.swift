@@ -60,9 +60,9 @@ final class AudioRoutingTests: XCTestCase {
             AudioRouting.Port(type: .headphones, name: "Headphones", uid: "wired"),
         ])
         XCTAssertEqual(devices.map(\.name), ["", ""])
-        XCTAssertEqual(AudioRouting.label(for: devices[0], accountName: "Kushagra Singh"), "Kushagra’s Phone")
-        XCTAssertEqual(AudioRouting.label(for: devices[0], accountName: nil), "This phone")
-        XCTAssertEqual(AudioRouting.label(for: devices[0], accountName: "   "), "This phone")
+        XCTAssertEqual(AudioRouting.label(for: devices[0], accountName: "Kushagra Singh"), "Kushagra’s iPhone")
+        XCTAssertEqual(AudioRouting.label(for: devices[0], accountName: nil), "This iPhone")
+        XCTAssertEqual(AudioRouting.label(for: devices[0], accountName: "   "), "This iPhone")
         XCTAssertEqual(AudioRouting.label(for: devices[1], accountName: "Kushagra"), "Wired headphones")
 
         let unnamedUSB = AudioRouting.Device(id: "u", portType: .usbAudio, name: "", kind: .usb)
@@ -75,7 +75,7 @@ final class AudioRoutingTests: XCTestCase {
     func testTheOutputNameIsTheActiveDevicesLabel() {
         let airPods = AudioRouting.devices(from: [AudioRouting.Port(type: .bluetoothA2DP, name: "AirPods Max", uid: "bt")])
         XCTAssertEqual(AudioRouting.outputName(of: airPods, accountName: "Alex"), "AirPods Max")
-        XCTAssertEqual(AudioRouting.outputName(of: [], accountName: "Alex Doe"), "Alex’s Phone")
+        XCTAssertEqual(AudioRouting.outputName(of: [], accountName: "Alex Doe"), "Alex’s iPhone")
     }
 
     func testRouteNamesMatchTheAndroidDialog() {
