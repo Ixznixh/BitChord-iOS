@@ -460,7 +460,10 @@ final class AppModel {
             network.map { $0.status.interface?.rawValue ?? "offline" }
         }
         configuration.playbackCeilingKbps = { ceiling.effectiveQuality.maxKbps ?? Int.max }
-        configuration.preferDolby = { Self.atmosSetting.value && DeviceCodecs.shared.playsDolbyAtmos }
+        // Keep YouTube's InnerTube walk on reliable stereo AAC: YouTube multichannel itags
+        // (256/258/328/380) frequently HTTP 403 mid-stream on mobile clients and bench the catalog.
+        // Real Dolby Atmos from configured add-on sources still uses `atmosAllowed` above.
+        configuration.preferDolby = { false }
         configuration.language = { InnerTubeLocale.currentLanguage() }
         configuration.premiumAudio = { await AppSettings.shared.youtubePremiumAudio }
         return configuration
