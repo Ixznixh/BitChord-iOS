@@ -98,7 +98,7 @@ Download the latest verified release IPA from [**Releases**](https://github.com/
 
 ### iOS System
 - Lock Screen and Control Center controls, Share extension, App Intents, and Home Screen / Lock Screen widgets (Light, Dark, Clear, and Tinted modes).
-- **CarPlay:** UI code is present, but native CarPlay templates require Apple's CarPlay audio entitlement and are **not** available in the standard sideloaded IPA. See [`docs/CARPLAY.md`](docs/CARPLAY.md).
+- **CarPlay:** UI code is present, but native CarPlay templates require Apple's CarPlay audio entitlement and are **not** available in the standard sideloaded IPA. See [`docs/CARPLAY.md`](https://github.com/Ixznixh/BitChord-iOS/blob/independent-base/docs/CARPLAY.md).
 
 ---
 
@@ -136,7 +136,7 @@ python3 scripts/test-sideloader-feed.py  # Validate source.json and channel.json
 ### CI & Release Flow
 
 - **Tests (`.github/workflows/tests.yml`):** Compiles once in `Build for testing`, fans out 4 shards (`media`, `targeted`, `kit`, `app`) with `max-parallel: 2`, aggregates as `Build and test`, then builds and verifies the unsigned IPA.
-- **Publish (`.github/workflows/publish-sideloader.yml`):** Triggered only by updating [`distribution/publish.json`](distribution/publish.json) on `independent-base`, gated on a green `Tests` run whose SHA is an ancestor of `HEAD`, and atomically publishes the GitHub Release, [`source.json`](source.json), and [`updates/channel.json`](updates/channel.json).
+- **Publish (`.github/workflows/publish-sideloader.yml`):** Triggered only by updating [`distribution/publish.json`](https://github.com/Ixznixh/BitChord-iOS/blob/independent-base/distribution/publish.json) on `independent-base`, gated on a green `Tests` run whose SHA is an ancestor of `HEAD`, and atomically publishes the GitHub Release, [`source.json`](https://github.com/Ixznixh/BitChord-iOS/blob/independent-base/source.json), and [`updates/channel.json`](https://github.com/Ixznixh/BitChord-iOS/blob/independent-base/updates/channel.json).
 
 ---
 
