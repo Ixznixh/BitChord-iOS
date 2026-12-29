@@ -2,250 +2,188 @@
 
 <br/>
 
-<img src=".github/assets/icon.png" alt="BitChord app icon" width="160" />
+<img src=".github/assets/icon.png" alt="BitChord by bubu app icon" width="148" />
 
-# BitChord for iOS
+# BitChord by bubu
 
-### A YouTube Music client for iPhone and iPad, ported from BitChord for Android
+### An independently maintained YouTube Music client for iPhone and iPad
 
 <br/>
 
-[![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fbitchord.hero154.com%2Fsource.json&query=%24.apps%5B0%5D.versions%5B0%5D.version&label=version&style=for-the-badge&labelColor=0d1117&color=e5404f)](#install)
-[![License](https://img.shields.io/github/license/maanya145/BitChord-iOS?style=for-the-badge&labelColor=0d1117)](LICENSE)
+[![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FIxznixh%2FBitChord-iOS%2Findependent-base%2Fsource.json&query=%24.apps%5B0%5D.versions%5B0%5D.version&label=version&style=for-the-badge&labelColor=0d1117&color=e5404f)](#install)
+[![Build](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FIxznixh%2FBitChord-iOS%2Findependent-base%2Fsource.json&query=%24.apps%5B0%5D.versions%5B0%5D.buildVersion&label=build&style=for-the-badge&labelColor=0d1117&color=238636)](#install)
+[![License](https://img.shields.io/github/license/Ixznixh/BitChord-iOS?style=for-the-badge&labelColor=0d1117)](LICENSE)
 [![Platform](https://img.shields.io/badge/iOS-17%2B-0d1117?style=for-the-badge)](#requirements)
 
 <br/>
 
-[Install](#install) · [Features](#features) · [Building from source](#building-from-source) · [Contributing](#contributing) · [Credits](#credits) · [Disclaimer](#disclaimer-and-legal-notice)
+[Install](#install) · [What's New](#whats-new-in-this-fork) · [Features](#features) · [Building from Source](#building-from-source) · [Credits](#credits) · [License](#license)
 
 </div>
 
 > [!IMPORTANT]
-> BitChord is not affiliated with, endorsed by, or connected to YouTube, Google or Apple in any way. Use it at your own discretion.
+> BitChord is not affiliated with, endorsed by, or connected to YouTube, Google, or Apple in any way. Use it at your own discretion.
 
 ---
 
-## What this is
+## About
 
-This repository holds the iOS port of [BitChord](https://github.com/kushagrasinghx/BitChord), the open-source YouTube Music client for Android by [Kushagra Singh](https://github.com/kushagrasinghx). It is a native SwiftUI app for iPhone and iPad that follows the Android app screen for screen, currently tracking BitChord for Android 1.8.
+**BitChord by bubu** is an independently maintained iOS fork on the `independent-base` branch, built on top of the open-source iOS port by [maanya145](https://github.com/maanya145/BitChord-iOS) and [BitChord for Android](https://github.com/kushagrasinghx/BitChord) by [Kushagra Singh](https://github.com/kushagrasinghx).
 
-Where iOS cannot do what Android does, the port uses the closest iOS equivalent or leaves the feature out. The [porting notes](docs/PORTING.md) list each feature, the Android source it comes from, and the tests that cover it. The Android app remains the upstream project. Bugs in the iOS app belong here; bugs in the Android app belong [upstream](https://github.com/kushagrasinghx/BitChord/issues).
+It ships with its own verified SideStore / AltStore source, its own in-app update channel, zero upstream crash telemetry, and ongoing playback, lyrics, audio-routing, and resilience improvements tested on device and gated by CI.
 
-<!-- Screenshots: no iOS screenshots exist yet. Add them here once taken. -->
+> [!NOTE]
+> **Active branch:** All development and releases live on [`independent-base`](https://github.com/Ixznixh/BitChord-iOS/tree/independent-base).
 
-## Features
-
-### Playback
-
-- Search, browse and play the YouTube Music catalogue: Home, Explore, moods and genres, artist, album and playlist pages.
-- Separate streaming quality for Wi-Fi and mobile data, plus a Dolby Atmos option.
-- Optional add-on sources for lossless and Atmos streams, with YouTube Music as the fallback. Sources can be added, tested and reordered.
-- Crossfade from 0 to 12 seconds, and Automix, which plans each transition from the beat grid and vocal activity of both tracks.
-- Loudness normalization, skip silence, stereo widening and a built-in equalizer.
-- A sleep timer: 15, 30, 45 or 60 minutes, or the end of the current track.
-- An on-device song cache with an adjustable size limit.
-- Stats for nerds on the now playing screen: codec, bitrate and the audio pipeline.
-
-### Lyrics
-
-- Synced lyrics with line and word highlighting, gathered from several providers: LRCLIB, Musixmatch, Genius, KuGou, PaxSenix, BetterLyrics, BiniLyrics, LyricsPlus, SimpMusic, Unison, Megalobiz and YouTube Music.
-- Choose and reorder providers, adjust the timing offset, and translate lyrics into another language.
-- Share selected lines as an image card.
-- Lyrics are kept on the device per track.
-
-### Library and offline
-
-- Sign in with a Google account for your YouTube Music library, playlists and history. You can add several accounts and switch between personal and brand profiles.
-- Download tracks for offline play, with metadata and lyrics written into the file.
-- Import your own audio files from the Files app.
-- Play music from SMB and WebDAV shares on your network.
-- Export and import settings and listening history as a JSON file.
-
-### Look and feel
-
-- Animated cover art from Apple Music, Tidal, Spotify and a community index, on the player and on the lock screen.
-- Player colours and background taken from the album artwork.
-- A landscape player layout and iPad support.
-- Five app icons to choose from in Settings.
-- The interface is available in 16 languages.
-
-### Social and integrations
-
-- Listen Together: host a listening party and invite others with a code, a link or a QR code.
-- Replay: listening statistics by period, with a shareable poster.
-- Scrobbling to Last.fm and ListenBrainz.
-- Discord Rich Presence with in-app Discord sign-in, showing the track, artist, progress and audio quality.
-
-### System
-
-- Lock screen and Control Center controls.
-- Three Home Screen widgets, in small and medium sizes.
-- A Share extension that opens YouTube and YouTube Music links in BitChord.
-- App Intents for playback.
-- A CarPlay interface. It needs Apple's CarPlay audio entitlement, which the project does not carry.
-
-## Requirements
-
-- iPhone or iPad running iOS 17 or later.
-- A sideloading tool such as AltStore or SideStore. BitChord is not on the App Store.
+---
 
 ## Install
 
-BitChord is distributed as an IPA through a sideloading source.
+### SideStore / AltStore (recommended)
 
-1. Install AltStore, SideStore or another app that reads AltStore sources.
-2. Add this source:
+Add the **BitChord by bubu** source URL:
 
-   ```
-   https://bitchord.hero154.com/source.json
-   ```
+```text
+https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/source.json
+```
 
-3. Install BitChord from the source.
+### Direct IPA
 
-To update, install the new version over the old one. Downloads, library and settings carry over.
+Download the latest verified release IPA from [**Releases**](https://github.com/Ixznixh/BitChord-iOS/releases/latest) (currently **1.0.5, Build 44**).
 
-## Building from source
+- The in-app updater reads only [`updates/channel.json`](https://raw.githubusercontent.com/Ixznixh/BitChord-iOS/independent-base/updates/channel.json) — no upstream releases are offered.
+- Keep the same signing identity and bundle identifiers for in-place updates so your library, cache, and settings carry over. Back up your data before upgrading.
 
-### What you need
+### Requirements
 
-- A Mac with Xcode 27.
-- An Apple ID if you want to run the app on a device. The simulator needs no signing setup.
+- iPhone or iPad running **iOS 17 or later**
+- **SideStore**, **AltStore**, or another signing tool (not on the App Store)
 
-### Open the project
+---
+
+## What's New in This Fork
+
+- **Reliable YouTube Playback & Fast Cold Starts:** Tokenless `sw.js_data` anonymous `visitorData` rotation on refused probes, `visionOSSafari` / `visionOS01` / `androidVRLegacy` fallback profiles, `50 ms` hedged requests, lazy cipher prewarm, delayed read-ahead prefetching so cold opens stay fast, parallel `AVAsset` metadata loading, and detailed HTTP probe failure logs.
+- **Smooth Starts & Crossfade Safety:** `PreEffects` `MTAudioProcessingTap` ahead of `.spectral` time-pitch with `AVPlayer.preroll(atRate:)` to eliminate start-of-track stutter/rewinds, clean recovery when seeking during a synchronized `atHostTime` crossfade start, and generation-guarded route-change handling.
+- **Poor-Network Resilience:** Lowered segmented stall floor (`32 KB` / `maxCuts = 3`), extended cache retry backoff, `4 s` post-stall `resumeBuffer`, route/session/epoch-scoped `offlineUntil` cooldowns, and monotonic cooldown budgeting for add-on sources.
+- **Permanent Indic & Complex-Script Lyrics Fix:** Keeps shaped/complex-script rows intact during live word sweeps so matras, anusvara, and punctuation (e.g., Tamil, Hindi, Malayalam) never break or disappear.
+- **Audio Transparency & Control:** `Spatial Audio` / `Multichannel` output captions, amber `Route Limit` warnings in Audio Pipeline with live Copy/Share diagnostics snapshots, per-headphone EQ auto-switch, custom 7-band presets, and portable EQ + Smart DJ JSON backup/restore.
+- **Smart DJ, Queue & Library Polish:** Single-tap Smart DJ with mood chips and ducked voice commentary, AutoPlay 2.0, Spotify-style Home shelves, searchable `Playlists` / `Albums` / `Artists` views with list/grid toggle, swipe-to-Play-Next relocation, transition presets, sleep timer fade-out (`Off` / `15s` / `30s`), Wi-Fi-only smart caching, Replay listening streaks & language split, inline themed lyrics share cards, and Clear/Tinted widget cutouts with lock-free `WidgetPlaybackOwner`.
+- **Automix v1.12 Foundation:** Ships the `MixPlanner` / `EnergyProfile` / `AutomixAnalysisStore` pipeline; `usesV112MixPlanner` stays `false` until Playback DSP echo-send and delayed incoming-start execution are wired.
+
+---
+
+## Features
+
+### Playback & Audio
+- Stream from YouTube Music with separate Wi-Fi and cellular quality settings, plus optional add-on sources for lossless and Dolby Atmos with automatic YouTube fallback.
+- Crossfade (`0–12 s`), Automix, loudness normalization, skip silence, stereo widening, and a 7-band equalizer with calibrated per-headphone auto-switch and custom presets.
+- Sleep timer (`15` / `30` / `45` / `60` min, custom, or end of track) with configurable fade-out (`Off` / `15s` / `30s`).
+- On-device audio cache with size limits, optional Wi-Fi-only smart caching, and live Audio & Artwork cache usage.
+- Live **Audio Pipeline** diagnostics sheet showing codec, bitrate, sample rate, bit depth, route limits, and Copy/Share export.
+
+### Lyrics
+- Line- and word-synced lyrics from lrc.red, LRCLIB, Genius, KuGou, BetterLyrics, BiniLyrics, LyricsPlus, Unison, and YouTube Music.
+- Reorderable providers, global and per-song timing offsets, translation and romanization, intact complex-script rendering, per-track offline cache, and inline themed share cards (image and MP4).
+
+### Library & Offline
+- Multi-account Google sign-in with personal and brand profile switching.
+- Searchable Spotify-style Library views (`Playlists`, `Albums`, `Artists`) with list/grid toggle.
+- Connected Spotify library and playlist import, local playlists, Files app imports, offline downloads with embedded metadata & lyrics, and SMB / WebDAV network shares.
+- JSON backup and restore for settings, history, custom EQ presets, headphone mappings, and Smart DJ preferences.
+
+### Look, Feel & Integrations
+- Dynamic artwork-driven colors, mesh gradients, animated cover art (Apple Music, Tidal, Spotify, community canvas), landscape & iPad layouts, seasonal Holiday Snow (date- and Reduce Motion-aware), 5 app icons, and 16 languages.
+- **Listen Together** parties (code, link, or QR), **Replay** listening stats/streaks/language cards & posters, **Last.fm**, **ListenBrainz**, **Discord Rich Presence**, **Resonance**, and experimental **BitChord Connect**.
+
+### iOS System
+- Lock Screen and Control Center controls, Share extension, App Intents, and Home Screen / Lock Screen widgets (Light, Dark, Clear, and Tinted modes).
+- **CarPlay:** UI code is present, but native CarPlay templates require Apple's CarPlay audio entitlement and are **not** available in the standard sideloaded IPA. See [`docs/CARPLAY.md`](docs/CARPLAY.md).
+
+---
+
+## Building from Source
+
+### Requirements
+- Mac with Xcode 26.6 (or newer compatible Xcode; CI runs on `macos-26-intel` with Xcode 26.6)
+- An Apple ID for on-device signing (simulator requires no signing)
+
+### Open in Xcode
 
 ```sh
-git clone https://github.com/maanya145/BitChord-iOS.git bitchord-ios
+git clone --branch independent-base https://github.com/Ixznixh/BitChord-iOS.git bitchord-ios
 cd bitchord-ios
 open BitChord.xcworkspace
 ```
 
-Open the workspace, not the `.xcodeproj`. It contains the app project and the `BitChordKit` package. Pick the `BitChord` scheme. Xcode resolves the two Swift package dependencies on first open.
+Open **`BitChord.xcworkspace`** (not the `.xcodeproj`), choose the `BitChord` scheme, and update signing teams, bundle IDs (`com.music.bitchord`, `.widget`, `.share`), and the app group (`group.com.music.bitchord` in `App/Config/*.entitlements` and `App/Shared/SharedConstants.swift`) for your own device.
 
-### Signing for a device
+Optional Last.fm build settings (`LASTFM_API_KEY`, `LASTFM_API_SECRET`) can be passed to `xcodebuild` or configured on the `BitChord` target locally — never commit them.
 
-The project uses automatic signing with no team set, and the maintainer's identifiers. To run on your own device:
-
-1. Select your team under Signing & Capabilities for the `BitChord`, `BitChordWidgetExtension` and `BitChordShareExtension` targets.
-2. Change the bundle identifiers to a prefix you own. The app is `com.music.bitchord`, the widget is `com.music.bitchord.widget` and the Share extension is `com.music.bitchord.share`. The extensions must keep the app's identifier as their prefix.
-3. Change the app group `group.com.music.bitchord` in the three files under `App/Config/*.entitlements` and in `App/Shared/SharedConstants.swift`. The widget and the Share extension read the app's data through this group.
-
-Do not commit these changes in a pull request.
-
-### Optional keys
-
-The app reads two optional build settings, `LASTFM_API_KEY` and `LASTFM_API_SECRET`, into its `Info.plist`. Without them the app builds and runs, but Last.fm sign-in and scrobbling and the genre chart in Replay stay unavailable. To use them, get a key from [Last.fm](https://www.last.fm/api/account/create) and pass both on the command line:
+### Scripts
 
 ```sh
-xcodebuild -workspace BitChord.xcworkspace -scheme BitChord \
-  -destination 'generic/platform=iOS Simulator' \
-  LASTFM_API_KEY=your_key LASTFM_API_SECRET=your_secret build
+scripts/kit-test.sh                      # BitChordKit tests on macOS (no simulator)
+scripts/kit-test.sh --filter LyricsTests # Single module tests
+scripts/kit-build-ios.sh                 # Build BitChordKit for iOS Simulator
+scripts/app-build.sh                     # Build app, extensions, and test bundles
+scripts/sim-test.sh                      # Run App/BitChord.xctestplan on simulator
+scripts/make-ipa.sh                      # Build an unsigned Release IPA in build/
+scripts/verify-ipa.sh build/<file>.ipa   # Verify signature and app-group entitlements
+python3 scripts/test-sideloader-feed.py  # Validate source.json and channel.json sync
 ```
 
-In Xcode, add them as user-defined build settings on the `BitChord` target, and keep them out of commits. No `.xcconfig` file is attached to the project.
+### CI & Release Flow
 
-The PaxSenix lyrics key is entered in the app under the lyrics sources, not at build time.
+- **Tests (`.github/workflows/tests.yml`):** Compiles once in `Build for testing`, fans out 4 shards (`media`, `targeted`, `kit`, `app`) with `max-parallel: 2`, aggregates as `Build and test`, then builds and verifies the unsigned IPA.
+- **Publish (`.github/workflows/publish-sideloader.yml`):** Triggered only by updating [`distribution/publish.json`](distribution/publish.json) on `independent-base`, gated on a green `Tests` run whose SHA is an ancestor of `HEAD`, and atomically publishes the GitHub Release, [`source.json`](source.json), and [`updates/channel.json`](updates/channel.json).
 
-### Command line
+---
 
-The scripts in `scripts/` wrap the common builds. They can be run from any directory.
+## Project Layout
 
-```sh
-scripts/kit-test.sh                      # BitChordKit tests on the Mac, no simulator
-scripts/kit-test.sh --filter LyricsTests # one module's tests
-scripts/kit-build-ios.sh                 # compile BitChordKit for the iOS Simulator
-scripts/app-build.sh                     # compile the app, extensions and test bundles
-scripts/sim-test.sh                      # run the BitChord test plan on the "iPhone 16" simulator
-scripts/make-ipa.sh                      # build an unsigned Release IPA in build/
-scripts/verify-ipa.sh build/<file>.ipa   # check an IPA's signature and app-group entitlements
-```
-
-The scripts use `/Applications/Xcode.app` unless `DEVELOPER_DIR` is set. `JOBS=n` sets the number of parallel compile jobs. `BITCHORD_SIM_NAME` picks a different simulator for `sim-test.sh`, and extra arguments go to `xcodebuild`, for example `scripts/sim-test.sh -only-testing:BitChordTests`.
-
-Tests that call real services are skipped unless `BITCHORD_LIVE_TESTS=1` is set, so the default run works offline.
-
-## Project layout
-
-```
-BitChord.xcworkspace      open this
+```text
+BitChord.xcworkspace      open this in Xcode
 App/
-  BitChord.xcodeproj      app, widget, Share extension and app-hosted test targets
-  BitChord/               the SwiftUI app: screens, navigation, CarPlay, App Intents
-  BitChordWidget/         Home Screen widgets
+  BitChord/               SwiftUI app (screens, services, CarPlay, App Intents)
+  BitChordWidget/         Home Screen & Lock Screen widgets
   BitChordShare/          Share extension
-  Shared/                 code compiled into the app and both extensions
-  BitChordTests/          app-hosted unit and view model tests
-  BitChordUITests/        UI and end-to-end tests
+  Shared/                 Shared constants and helpers
+  BitChordTests/          App-hosted unit & view-model tests
   Config/                 Info.plists and entitlements
-  BitChord.xctestplan     the scheme's test plan: BitChordTests and every BitChordKit test target
-  BitChordE2E.xctestplan  the UI tests, some of which need the network
-BitChordKit/              Swift package with all non-UI logic, one module per subsystem
-  Sources/
-    BitChordCore          shared models, settings, HTTP and logging
-    InnerTube             YouTube Music API client, parser and Google sign-in
-    StreamResolution      turns a video id into a playable audio stream
-    Sources               add-on and JioSaavn sources, matching and fallback to YouTube
-    PlaybackQueue         queue, shuffle, autoplay, history and sleep timer
-    PlaybackPolicy        quality choice, upgrades, fallbacks and stats for nerds
-    Playback              the AVPlayer engine, crossfade and system media controls
-    AudioCache            on-disk cache for streamed audio
-    AudioDSP              equalizer, loudness, skip silence and spatial audio
-    Automix               transition planning with the beat and vocal models
-    AutomixAnalyzer       C++ audio analyzer behind a C header
-    Lyrics                lyrics providers, parsing, storage and translation
-    Downloads             offline downloads, tagging and Files imports
-    NetworkLibrary        SMB and WebDAV libraries
-    ListenTogether        Listen Together client and invite links
-    Integrations          Last.fm, ListenBrainz and Discord
-    Replay                listening statistics and backup
-    Canvas                animated cover art lookups
-    Theming               colours taken from artwork
-    BitChordTestSupport   test helpers, never shipped
-  Tests/                  one test target per module
-scripts/                  build, test and packaging scripts
-docs/PORTING.md           feature checklist and porting decisions
+BitChordKit/              Swift package with all non-UI modules & tests
+distribution/             Release gate manifest (publish.json)
+updates/                  Independent in-app update feed (channel.json)
+source.json               SideStore / AltStore source feed
+scripts/                  Build, test, verification, and feed tooling
+docs/                     Porting, CarPlay, and independent-base documentation
 ```
 
-The top of `BitChordKit/Package.swift` lists the Android source each module ports. Android paths in code comments are relative to `app/src/main/java/com/music/bitchord/` in the [upstream repository](https://github.com/kushagrasinghx/BitChord).
+---
 
 ## Contributing
 
-Contributions are welcome. Read the [contributing guide](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md) before you open a pull request. Pull requests target `main`. For anything larger than a bug fix, open an issue first.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before opening a pull request. Target **`independent-base`** for PRs against this fork.
+
+---
 
 ## Credits
 
-### BitChord for Android
+- [**maanya145/BitChord-iOS**](https://github.com/maanya145/BitChord-iOS) — upstream iOS port.
+- [**BitChord for Android**](https://github.com/kushagrasinghx/BitChord) by [Kushagra Singh](https://github.com/kushagrasinghx) and its [contributors](https://github.com/kushagrasinghx/BitChord/graphs/contributors) — original design, features, and behavior.
+- [**binimum**](https://github.com/binimum/am-lyrics) — Apple-style lyrics animation, BiniLyrics, and LyricsPlus.
+- Third-party dependencies & models (see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)): [AMSMB2](https://github.com/amosavian/AMSMB2) / libsmb2 (LGPL-2.1), [ONNX Runtime](https://onnxruntime.ai) (MIT), [Orchard](https://github.com/SFG5453/Orchard) (AGPL-3.0), Beat This!, Open-Unmix, and stream-resolution / integration references documented in `THIRD-PARTY-NOTICES.md`.
 
-This app is a port of [BitChord](https://github.com/kushagrasinghx/BitChord) by [Kushagra Singh](https://github.com/kushagrasinghx), licensed under GPL-3.0. The design, the features and most of the behaviour come from that project, and the Android source is the reference for every module here. If you like the app, support the [upstream project](https://github.com/kushagrasinghx/BitChord).
+---
 
-Thanks also to the [contributors to BitChord for Android](https://github.com/kushagrasinghx/BitChord/graphs/contributors).
+## Disclaimer and Legal Notice
 
-### Credited by the Android project
+BitChord by bubu is an independent third-party audio client. It is not affiliated with Google LLC, YouTube, YouTube Music, or Apple Inc.
 
-- [binimum](https://github.com/binimum/am-lyrics) for the Apple-style lyrics animation, which the iOS lyrics view ports from Android. binimum also runs the BiniLyrics and LyricsPlus services the app reads lyrics from.
-
-### Third-party code and models
-
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists every third-party work in this repository or linked into the app, with its licence. In short:
-
-- [AMSMB2](https://github.com/amosavian/AMSMB2), which wraps libsmb2 (LGPL-2.1), for SMB shares.
-- [ONNX Runtime](https://github.com/microsoft/onnxruntime-swift-package-manager) (MIT) to run the Automix models.
-- [Orchard](https://github.com/SFG5453/Orchard) by SFG545. The Automix analyzer and several Automix files are ported from Orchard through BitChord for Android and stay under AGPL-3.0.
-- The Beat This! beat model by CPJKU and the Open-Unmix vocals model by Inria and SigSep.
-- Stream resolution follows NewPipe Extractor, InnerTubeX and zemer-cipher; the Discord integration ports Kizzy; the artwork colours port AndroidX Palette and ColorUtils.
-
-### Services
-
-Lyrics come from LRCLIB, Musixmatch, Genius, KuGou, PaxSenix, BetterLyrics, BiniLyrics, LyricsPlus, SimpMusic, Unison, Megalobiz and YouTube Music. Animated covers come from Apple Music, Tidal, Spotify and a community canvas index. Listen Together uses the BitChord Listen Together backend from the Android project. Thanks to the people who run these services.
-
-## Disclaimer and legal notice
-
-BitChord for iOS is an independent, community-driven third-party audio player and client. It is not associated with Google LLC, YouTube, YouTube Music, Apple Inc. or any of their parent companies.
-
-- **No media hosting.** BitChord does not host, upload or store copyrighted music. It plays files you import, files on your own network shares, and streams from public or user-authenticated APIs.
-- **Fair use and API usage.** This software is made for personal research, education and fair use. You are responsible for making sure your use complies with your local copyright laws and the YouTube Terms of Service.
-- **No guarantee of service.** BitChord does not guarantee that any third-party platform will keep working with it.
-- **Copyleft.** BitChord is free software under GPL-3.0. Anyone may sell or redistribute copies, but every distribution must come with the corresponding source under the same license.
+- **No media hosting:** BitChord does not host, upload, or store copyrighted music. It plays local/network files you provide and streams from public or user-authenticated APIs.
+- **User responsibility:** Ensure your use complies with local copyright laws and applicable service terms. Third-party services may change without notice.
+- **Copyleft:** Free software under GPL-3.0 — any redistribution must include the corresponding source under the same license.
 
 ## License
 
-BitChord for iOS is licensed under the [GNU General Public License v3.0](LICENSE). It is a port of BitChord for Android, which is GPL-3.0, so the port carries the same license. The files ported from Orchard remain under the [GNU Affero General Public License v3.0](LICENSES/AGPL-3.0.txt), as their headers state. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the full list.
+Licensed under the [GNU General Public License v3.0](LICENSE). Files ported from Orchard remain under the [GNU Affero General Public License v3.0](LICENSES/AGPL-3.0.txt). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for full notices.
